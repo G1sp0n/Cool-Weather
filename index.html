@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b2330">
+<title>Glass Weather</title>
+<link rel="preload" href="Oi-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<style>
+@font-face{font-family:"Headline";src:local("Benzin Bold"),local("Benzin-Bold"),local("Benzin");font-weight:700 900}
+/* your font, from the app folder: Oi for numbers */
+@font-face{font-family:"Oi";src:url("Oi-Regular.ttf") format("truetype");font-display:swap}
+:root{
+  --white:#ffffff; --sand:#f2c57d; --sky:#75b8c8; --navy:#004e98; --ink:#f4f2ee;
+  --ink-2:rgba(255,255,255,.72); --ink-3:rgba(255,255,255,.50); --line:rgba(255,255,255,.12);
+  /* text on the dark glass tiles */
+  --fg:#ffffff; --fg-2:rgba(255,255,255,.80); --fg-3:rgba(255,255,255,.60); --fg-line:rgba(255,255,255,.12); --rain:#8fd3ff;
+  /* dark mode (night): smoked glass */
+  --g-bg:linear-gradient(165deg,rgba(28,34,44,.42),rgba(16,20,28,.50));
+  --g-filter:blur(26px) saturate(150%) brightness(.78);
+  --g-edge:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px rgba(255,255,255,.07);
+  --g-sheen:rgba(255,255,255,.07); --g-flat:linear-gradient(165deg,rgba(30,38,52,.62),rgba(18,23,33,.7));
+  --soft:rgba(255,255,255,.10); --soft-2:rgba(255,255,255,.12); --on-bg:rgba(255,255,255,.9); --on-fg:#1c2230;
+  --chip-fg:rgba(255,255,255,.78); --me:#2dff6e; --page:#1b2330;
+  --ic-moon:#9fc7e0; --ic-drop:#7cc4ff; --ic-line:rgba(255,255,255,.85);
+  --engrave:rgba(117,184,200,.26); --engrave-hi:rgba(0,0,0,.18); /* dark: brighter dusky sky blue */
+  --rise:#f0b93c; --set:#6fa9ff; --g-shadow:0 18px 40px -20px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.18);
+  --green:#2fcf6a;
+  --head:"Headline","SF Pro Display",-apple-system,"Helvetica Neue",system-ui,sans-serif;
+  --body:-apple-system,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+  --num:"Oi",var(--head);
+  /* 4pt spacing scale */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px;
+  --r:28px; --r-in:16px; --pad:16px; --gap:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%;color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased}
+/* behind the page (what shows when you pull past the top or bottom on a phone): sky colour above, footer blue below */
+html{background:linear-gradient(180deg,var(--sky-hor,var(--page)) 0 50%,#081226 50% 100%) fixed,#081226}
+/* the sky hands over seamlessly: the page continues from the sky's own horizon colour and eases into the page colour */
+body{background:linear-gradient(180deg,var(--sky-hor,var(--page)) 0,var(--sky-hor,var(--page)) 92lvh,color-mix(in srgb,var(--sky-hor,var(--page)) 60%,var(--page)) 118lvh,color-mix(in srgb,var(--sky-hor,var(--page)) 25%,var(--page)) 150lvh,var(--page) 190lvh) no-repeat,var(--page)}
+html{overflow-x:clip} body{overflow-x:clip} /* clip (not hidden) so the page keeps ONE smooth scroller; hidden on both made the body its own scroll box, which stuttered */
+button,input{font:inherit;color:inherit;background:none;border:0}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+
+/* ---------- cinematic background ---------- */
+/* the sky is pinned to the top of the page: it scrolls away with it instead of following you down */
+#scene{position:absolute;left:0;top:0;width:100%;height:100vh;height:100lvh;z-index:0;display:block;
+  -webkit-mask:linear-gradient(180deg,#000 70%,transparent);mask:linear-gradient(180deg,#000 70%,transparent)}
+.grade{position:absolute;left:0;top:0;width:100%;height:100lvh;z-index:0;pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 40%,transparent 55%,rgba(20,22,28,.38) 100%)}
+.grain{position:absolute;left:0;top:0;width:100%;height:100lvh;z-index:0;pointer-events:none;opacity:.08;mix-blend-mode:overlay} /* still grain: the moving one forced a full repaint on every scroll frame */
+@keyframes grain{0%{transform:translate(0,0)}20%{transform:translate(-3%,2%)}40%{transform:translate(2%,-4%)}60%{transform:translate(-4%,-1%)}80%{transform:translate(3%,3%)}100%{transform:translate(0,0)}}
+
+/* light mode (daytime at the chosen place): the dark mode flipped, white frosted glass with dark grey text */
+html.light{
+  --fg:#2b2925; --fg-2:rgba(43,41,37,.74); --fg-3:rgba(43,41,37,.54); --fg-line:rgba(43,41,37,.10); --rain:#1d78c4;
+  --ink:#2b2925; --ink-2:rgba(43,41,37,.72); --ink-3:rgba(43,41,37,.50); --line:rgba(43,41,37,.10);
+  --g-bg:linear-gradient(165deg,rgba(255,255,255,.58),rgba(246,247,249,.46));
+  --g-filter:blur(26px) saturate(160%) brightness(1.06);
+  --g-edge:inset 0 1px 0 rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.35);
+  --g-sheen:rgba(255,255,255,.28); --g-flat:linear-gradient(165deg,rgba(255,255,255,.66),rgba(246,247,249,.56));
+  --soft:rgba(43,41,37,.07); --soft-2:rgba(43,41,37,.08); --on-bg:rgba(43,41,37,.86); --on-fg:#fff;
+  --chip-fg:rgba(43,41,37,.78); --me:#00b347; --page:#b9cbd4;
+  --ic-moon:#004e98; --ic-drop:#004e98; --ic-line:#423e37;
+  --engrave:rgba(46,112,140,.30); --engrave-hi:rgba(255,255,255,.55); /* light: deeper sky blue */
+  --rise:#b07d0c; --set:#1f5fae; --g-shadow:0 12px 28px -18px rgba(20,32,52,.16),0 1px 3px rgba(20,32,52,.05);
+}
+
+/* ---------- layout ---------- */
+/* one full-width column at every size, like the title card */
+.app{position:relative;z-index:1;width:100%;max-width:640px;margin:0 auto;
+  padding:calc(env(safe-area-inset-top) + clamp(220px,48vh,480px)) var(--s3) 0; /* the title card starts lower so the sky shows above it */
+  display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap)}
+.col{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);min-width:0;align-content:start}
+@media(min-width:420px){.app{padding-left:var(--s4);padding-right:var(--s4)}}
+@media(min-width:760px){
+  .app{max-width:880px}
+  .mini{min-height:156px}
+}
+@media(min-width:1024px){
+  :root{--gap:16px;--pad:20px}
+  .app{max-width:920px}
+}
+
+/* ---------- liquid glass ---------- */
+/* dark smoked glass: a real blur of what's behind, a dark tint, and a thin neutral edge (no coloured rim) */
+.glass{position:relative;isolation:isolate;border-radius:var(--r);min-width:0;overflow:hidden;color:var(--fg);
+  background:var(--g-bg);transition:background .6s,color .6s;
+  -webkit-backdrop-filter:var(--g-filter);backdrop-filter:var(--g-filter);
+  box-shadow:
+    var(--g-edge),
+    var(--g-shadow)}
+/* (the SVG refraction filter could silently cancel the blur in some browsers, so tiles always use the plain blur) */
+.glass::before{content:none}
+/* faint top sheen, kept under the text */
+.glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+  background:linear-gradient(180deg,var(--g-sheen),transparent 38%)}
+.glass>*{position:relative;z-index:1}
+/* tiles that sit below the sky only have a smooth gradient behind them, so a live blur buys nothing there;
+   they use a plain tint instead (re-blurring a tall tile on every scroll frame was what made the 15-day list stutter) */
+.glass.flat{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--g-flat)}
+.tile,.mini,.head{contain:paint}
+
+/* ---------- type (light text on dark glass) ---------- */
+.label{font-size:12px;line-height:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3)}
+.tile{padding:var(--pad)}
+.tile-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:24px;margin-bottom:var(--s3)}
+
+/* ---------- header ---------- */
+.head{display:block;padding:var(--s5) var(--s5) var(--s4)}
+/* name on the left, temperature (with high/low and °F/°C) on the right */
+.head-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:var(--s4)}
+.head-l{display:flex;flex-direction:column;justify-content:space-between;gap:var(--s4);min-width:0}
+.head-r{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:var(--s4)} /* high/low + units sit on the same line as the place button */
+.cond{font-family:var(--head);font-weight:900;font-size:clamp(38px,11.5vw,84px);line-height:1.02;letter-spacing:-.045em;padding-top:.06em;text-wrap:balance;overflow-wrap:anywhere;hyphens:auto;color:var(--fg)}
+/* gradient text only paints inside its box, so the box keeps room above the digits */
+.temp{display:block;width:max-content;padding:.12em .06em .04em 0;font-family:var(--num);font-weight:400;font-size:clamp(52px,15vw,116px);line-height:1;letter-spacing:-.02em;text-align:right;
+  background:linear-gradient(170deg,var(--t1,#cdeef4),var(--t2,#75b8c8));-webkit-background-clip:text;background-clip:text;color:transparent}
+.temp sup{font-size:.42em;vertical-align:1em;letter-spacing:0}
+.meta{display:flex;align-items:center;justify-content:flex-end;flex-wrap:nowrap;min-height:30px;white-space:nowrap;gap:var(--s2) var(--s3);font-size:15px;line-height:20px;font-weight:700;color:var(--fg-2)}
+/* °F / °C: the small grey pill; the active unit is highlighted */
+.units{display:inline-flex;padding:2px;border-radius:99px;background:var(--soft-2)}
+.units button{min-width:34px;height:24px;padding:0 8px;border-radius:99px;font-size:12px;line-height:24px;font-weight:800;color:var(--fg-3);transition:background .2s,color .2s}
+.units button.on{background:var(--on-bg);color:var(--on-fg)}
+/* place name: bottom-left corner of the tile, below the Earth */
+.loc{display:inline-flex;align-self:flex-start;align-items:center;gap:var(--s2);min-width:0;max-width:100%;height:30px;margin-left:-6px;padding:0 10px 0 9px;border-radius:99px;background:var(--soft);color:var(--fg-2);transition:background .2s}
+.loc:hover{background:var(--soft-2)} .loc:active{transform:scale(.97)}
+.loc svg{flex:none;width:9px;height:9px;opacity:.7}
+.loc b{flex:none;width:8px;height:8px;border-radius:50%;background:#14ff5c;box-shadow:0 0 0 3px rgba(20,255,92,.22),0 0 10px rgba(20,255,92,.6)}
+.loc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- hourly timetable: Normal / Rain / Wind ---------- */
+.head-hours{margin-top:var(--s4);padding-top:var(--s4);border-top:1px solid var(--fg-line)}
+.head .scroller{margin:0 calc(-1 * var(--s5))}
+.head .hours{padding:0 calc(var(--s5) - 4px)}
+.summary{font-size:15px;line-height:20px;font-weight:600;color:var(--fg);margin-bottom:var(--s3)}
+.seg{display:inline-flex;padding:3px;border-radius:99px;background:var(--soft)}
+.seg button{padding:4px 12px;border-radius:99px;font-size:13px;line-height:18px;font-weight:700;color:var(--fg-2);transition:background .2s,color .2s}
+.seg button.on{background:var(--on-bg);color:var(--on-fg)}
+.scroller{margin:0 calc(-1 * var(--pad));overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;
+  -webkit-mask:linear-gradient(90deg,transparent 0,#000 12px,#000 calc(100% - 12px),transparent);mask:linear-gradient(90deg,transparent 0,#000 12px,#000 calc(100% - 12px),transparent)}
+.scroller::-webkit-scrollbar{display:none}
+.hours{display:flex;gap:var(--s1);padding:0 calc(var(--pad) - 4px);width:max-content}
+.hr{width:56px;display:grid;justify-items:center;align-content:start;gap:var(--s2);padding:var(--s3) 0;border-radius:var(--r-in)}
+.hr.now{background:var(--soft-2);box-shadow:inset 0 0 0 1px var(--soft-2)}
+.hr .h{font-size:13px;line-height:16px;font-weight:700;color:var(--fg-2)}
+.hr.now .h{color:var(--fg);font-weight:800}
+.hr>svg{width:28px;height:28px}
+.hr .p{font-size:11px;line-height:12px;height:12px;font-weight:800;color:var(--rain)}
+.hr .t{font-family:var(--head);font-weight:800;font-size:18px;line-height:20px;letter-spacing:-.03em;color:var(--fg)}
+.hr .t.sm{font-size:15px}
+.hr.sun .t{font-family:var(--head);font-weight:900;font-size:16px;letter-spacing:-.02em}
+.hr.sun.up .t,.hr.sun.up .h{color:var(--rise)} .hr.sun.down .t,.hr.sun.down .h{color:var(--set)}
+/* rain view: bar = most likely amount, faint bar behind = wetter case */
+.hr .col{position:relative;width:14px;height:40px;border-radius:5px;background:var(--soft);overflow:hidden}
+.hr .col i{position:absolute;left:0;right:0;bottom:0;border-radius:5px;background:linear-gradient(180deg,#bfe6ff,#4aa6f0)}
+.hr .col i.wet{background:rgba(143,211,255,.22)}
+/* wind view: arrow points where the wind blows */
+.hr .arw{width:24px;height:28px;color:var(--fg);transition:transform .3s}
+.hr .p.hum{display:inline-flex;align-items:center;gap:2px;color:var(--fg-2)}
+.ic-s{width:8px;height:10px}
+
+/* ---------- minis ---------- */
+.minis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.mini{position:relative;padding:var(--pad);min-height:136px;display:flex;flex-direction:column;gap:var(--s2)}
+.mini .v{font-family:var(--num);font-weight:400;font-size:26px;line-height:36px;letter-spacing:-.01em;color:var(--fg);position:relative;z-index:1}
+.mini .v small{font-family:var(--body);font-size:14px;font-weight:700;letter-spacing:0;color:var(--fg-2);margin-left:3px} /* units back beside the number, in the normal font */
+.mini .label,.mini .s{position:relative;z-index:1}
+.mini .s{margin-top:auto;font-size:13px;line-height:18px;font-weight:600;color:var(--fg-2)}
+
+/* ---------- 15 day ---------- */
+.days{margin:0 calc(-1 * var(--pad))}
+.day{display:grid;grid-template-columns:48px 28px 36px 36px minmax(0,1fr) 36px;align-items:center;column-gap:var(--s2);
+  width:100%;min-height:52px;padding:var(--s2) var(--pad);text-align:left;border-top:1px solid var(--fg-line);color:var(--fg)}
+.day:first-child{border-top:0}
+.day{transition:background .2s}
+.day.sel{background:var(--soft-2);border-top-color:transparent}
+.day.sel+.day{border-top-color:transparent}
+.day:active{background:var(--soft)}
+#hrsNote{display:inline-flex;align-items:center;gap:var(--s2)}
+#hrsNote .back{height:22px;padding:0 10px;border-radius:99px;background:var(--on-bg);color:var(--on-fg);font-size:11px;font-weight:800;letter-spacing:.04em}
+.day .d{font-size:15px;line-height:20px;font-weight:700}
+.day svg{width:26px;height:26px}
+.day .pp{font-size:11px;font-weight:800;color:var(--rain);text-align:center}
+.day .lo{font-size:15px;font-weight:700;color:var(--fg-3);text-align:right}
+.day .hi{font-size:15px;font-weight:800}
+.range{position:relative;height:6px;border-radius:6px;background:var(--soft-2)}
+.range .sp{position:absolute;top:-3px;bottom:-3px;border-radius:6px;background:rgba(143,211,255,.20)}
+.range .co{position:absolute;top:0;bottom:0;border-radius:6px}
+.range .dot{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px var(--fg)}
+.more{grid-column:1/-1;display:none;padding:var(--s2) 0 var(--s1);font-size:13px;line-height:18px;color:var(--fg-2)}
+.day.open .more{display:block}
+.legend{display:flex;flex-wrap:wrap;gap:var(--s3);margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid var(--fg-line);font-size:12px;font-weight:700;color:var(--fg-3)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:16px;height:6px;border-radius:6px}
+
+.foot{position:relative;z-index:1;margin-top:-1px !important;box-shadow:0 60vh 0 60vh #081226;display:flex;flex-direction:column;align-items:center;gap:var(--s2);width:100%;margin:0;padding:var(--s2) var(--s4) calc(env(safe-area-inset-bottom) + var(--s8));text-align:center;font-size:12px;line-height:16px;color:rgba(255,255,255,.8);background:#081226}
+.foot .credit{font-size:11px;line-height:16px;opacity:.75}
+/* the data note is the button itself: plain text with a dotted underline */
+.src{padding:2px 4px;font-size:12px;line-height:16px;font-weight:700;color:rgba(255,255,255,.92);text-decoration:underline dotted rgba(255,255,255,.5);text-underline-offset:3px;border-radius:6px}
+.src:hover{color:#fff;text-decoration-color:#fff} .src:active{opacity:.7} .src:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+/* ---------- Earth at the end of the page ---------- */
+/* full-bleed (ignores the page side margins); sits in a deep-blue band that fades up into the sky colours */
+.earth-end{position:relative;display:block;width:100vw;margin:var(--s4) 0 0 calc(50% - 50vw);margin-bottom:0;height:clamp(400px,122vw,820px);overflow:hidden; /* hidden (not just visually clipped), so the oversized globe can't add extra scroll room below the page */
+  background:linear-gradient(180deg,rgba(8,18,38,0) 0,rgba(8,18,38,.5) 16%,rgba(8,18,38,.9) 34%,#081226 52%)}
+.earth-end::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:30%;pointer-events:none;z-index:1; /* eased fade into the footer, no visible band */
+  background:linear-gradient(180deg,rgba(8,18,38,0) 0,rgba(8,18,38,.08) 18%,rgba(8,18,38,.24) 36%,rgba(8,18,38,.48) 54%,rgba(8,18,38,.74) 72%,rgba(8,18,38,.93) 88%,#081226 100%)}
+.ee-globe{position:absolute;left:50%;top:104px;width:min(150vw,1100px);aspect-ratio:1;transform-origin:50% 30%;transform:translateX(-50%);border-radius:50%;
+  /* stand-in planet while the 3D Earth loads (or if you scroll there very fast); fades out once the real one draws */
+}
+.ee-globe::before{content:"";position:absolute;inset:0;border-radius:50%;transition:opacity .8s;
+  background:radial-gradient(circle at 50% 50%,#2b6aa8 0,#123a6a 44%,#0b2347 56%,rgba(90,160,240,.45) 58.5%,rgba(90,160,240,.12) 61%,transparent 64%)}
+.earth-end.ready .ee-globe::before{opacity:0}
+.ee-globe canvas{opacity:0;transition:opacity .8s}
+.earth-end.ready .ee-globe canvas{opacity:1}
+.ee-globe canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;pointer-events:none}
+.earth-end:active .ee-globe{transform:translateX(-50%) scale(1.04);transition:transform .2s}
+.earth-end:focus-visible{outline:2px solid var(--fg);outline-offset:4px}
+.ee-tag{position:absolute;left:50%;top:58px; /* room above for the glow */z-index:2;transform:translateX(-50%);transition:box-shadow .35s,background .35s;display:flex;align-items:center;gap:var(--s2);height:32px;padding:0 6px 0 12px;border-radius:99px;font-size:13px;font-weight:700;white-space:nowrap;max-width:calc(100% - 24px)}
+.ee-tag b{flex:none;width:8px;height:8px;border-radius:50%;background:#14ff5c;box-shadow:0 0 8px rgba(20,255,92,.7)}
+.ee-tag b.sel{background:#1673ff;box-shadow:0 0 8px rgba(22,115,255,.7)}
+.ee-tag>span{overflow:hidden;text-overflow:ellipsis}
+.ee-tag i{font-style:normal;height:22px;line-height:22px;padding:0 10px;border-radius:99px;background:var(--on-bg);color:var(--on-fg);font-size:12px;font-weight:800}
+/* after the first tap the tag glows white: tap again to explore */
+.earth-end.armed .ee-tag{box-shadow:0 0 0 1.5px rgba(255,255,255,.85),0 0 18px 4px rgba(255,255,255,.45),0 0 44px 10px rgba(255,255,255,.18);animation:glow 1.8s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 0 1.5px rgba(255,255,255,.95),0 0 24px 6px rgba(255,255,255,.6),0 0 56px 14px rgba(255,255,255,.24)}}
+/* light mode: a shorter, softer fade from the sky into deep blue */
+html.light .earth-end{background:linear-gradient(180deg,rgba(8,18,38,0) 0,rgba(8,18,38,0) 42%,rgba(8,18,38,.05) 45%,rgba(8,18,38,.18) 48%,rgba(8,18,38,.4) 51%,rgba(8,18,38,.65) 54%,rgba(8,18,38,.86) 57%,#081226 60%)} /* light mode: the blue band starts lower and fades in quickly */
+
+@media(min-width:760px){.earth-end{height:clamp(560px,70vw,860px)}.ee-globe{width:min(96vw,1100px)}}
+
+/* ---------- globe picker: full-screen Earth, controls in the corners ---------- */
+.picker{position:fixed;inset:0;z-index:20;overflow:hidden;
+  background:rgba(12,18,32,.30); /* the main page shows through, heavily blurred */
+  -webkit-backdrop-filter:blur(48px) saturate(130%) brightness(.82);backdrop-filter:blur(48px) saturate(130%) brightness(.82);
+  opacity:0;pointer-events:none;transition:opacity .3s ease}
+.picker.on{opacity:1;pointer-events:auto}
+.bigearth{position:absolute;inset:0;touch-action:none;cursor:grab;transform:scale(.97);transition:transform .45s cubic-bezier(.25,.8,.3,1)}
+.picker.on .bigearth{transform:none}
+.bigearth:active{cursor:grabbing}
+.bigearth canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+/* shallow focus: sharp in the middle, softly blurred toward the rim and atmosphere */
+.dof{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;pointer-events:none;filter:blur(.8px);
+  -webkit-mask:radial-gradient(circle closest-side,transparent 0 56%,rgba(0,0,0,.45) 76%,#000 94%);mask:radial-gradient(circle closest-side,transparent 0 56%,rgba(0,0,0,.45) 76%,#000 94%)}
+.dof.big{filter:blur(1.2px);-webkit-mask:var(--dofmask);mask:var(--dofmask)} /* the copy is drawn at low resolution, so upscaling adds the softness cheaply */
+.labels{position:absolute;inset:0;pointer-events:none}
+/* the city name itself is the marker: centred on the exact spot, no separate dot */
+.labels{--ls:1}
+.labels button{position:absolute;left:0;top:0;transform:translate(-50%,-50%);will-change:transform;pointer-events:auto;font-size:calc(11px * var(--ls));line-height:1.3;font-weight:700;letter-spacing:.01em;color:rgba(255,255,255,.94);white-space:nowrap;padding:6px 8px;
+  text-shadow:0 0 6px rgba(0,20,40,.85),0 1px 2px rgba(0,0,0,.8)}
+.labels button.t1{font-size:calc(10.5px * var(--ls));font-weight:600;color:rgba(255,255,255,.84)}
+.labels button.t2{font-size:calc(10px * var(--ls));font-weight:600;color:rgba(255,255,255,.76)}
+.labels button:hover{color:#fff}
+.labels .sel-name{position:absolute;left:0;top:0;will-change:transform;pointer-events:none;white-space:nowrap;font-size:calc(13px * var(--ls));line-height:1.2;font-weight:800;letter-spacing:.005em;color:#4d9bff;text-shadow:0 0 8px rgba(0,16,48,.9),0 1px 2px rgba(0,0,0,.75)}
+
+/* top: title + hint (fade away once you zoom in) */
+.pk-head{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top) + var(--s6));display:grid;justify-items:center;gap:var(--s1);padding:0 72px;text-align:center;pointer-events:none;transition:opacity .35s,transform .35s}
+.pk-head h2{font-family:var(--head);font-weight:900;font-size:clamp(30px,8vw,44px);line-height:1;letter-spacing:-.045em;color:#fff}
+.pk-head p{font-size:14px;line-height:20px;color:rgba(255,255,255,.72)}
+.close{position:absolute;top:calc(env(safe-area-inset-top) + var(--s4));right:var(--s4);width:44px;height:44px;border-radius:50%;font-size:22px;display:grid;place-items:center;z-index:4}
+
+/* mirrored for the right thumb: bottom-right = my location (closest) → cities → search (furthest); bottom-left = zoom */
+.pk-bar{position:absolute;left:calc(var(--s4) + 56px);right:var(--s4);bottom:calc(env(safe-area-inset-bottom) + var(--s4) + 44px);display:flex;align-items:flex-end;justify-content:flex-end;z-index:3;pointer-events:none}
+.chips{position:relative;display:flex;flex-direction:row-reverse;flex-wrap:nowrap;align-items:center;gap:var(--s2);pointer-events:auto}
+.chip{flex:none;height:40px;padding:0 14px;border-radius:99px;font-size:13px;line-height:40px;font-weight:700;white-space:nowrap;transition:opacity .22s ease var(--d,0s),transform .3s cubic-bezier(.2,.9,.2,1) var(--d,0s),filter .3s ease var(--d,0s)}
+.chip{color:var(--chip-fg)} .chip.me{color:var(--me);font-weight:800} /* bright green text only; other buttons soft grey */
+@media(max-width:520px){.chip.city.extra{display:none}}
+.picker.zoomed .chip.city,.picker.zoomed .chip.me{opacity:0;transform:translateY(6px);pointer-events:none}
+.picker.zoomed .pk-head{opacity:0;transform:translateY(-8px)}
+/* search: the magnifier sits at the far-left end of the row and stretches RIGHT over the city buttons, which fade out as it passes */
+.search-slot{flex:none;width:40px;height:40px}
+.search{position:absolute;left:0;top:50%;transform:translateY(-50%);display:flex;align-items:center;width:40px;height:40px;padding:0;border-radius:99px;overflow:hidden;z-index:2;transition:width .48s cubic-bezier(.3,.9,.25,1)}
+.search .mag{position:absolute;left:0;top:0;width:40px;height:40px;display:grid;place-items:center;cursor:pointer;z-index:2} /* pinned so it sits dead-centre when the bar is closed */
+.search .mag svg{width:16px;height:16px;display:block}
+.search input{flex:1;min-width:0;height:40px;padding:0 16px 0 40px;font-size:14px;font-weight:600;outline:none;opacity:0;transition:opacity .2s}
+.search input::placeholder{color:var(--ink-3)}
+.chips.searching .search,.picker.zoomed .search{width:100%} /* zoomed in: the search opens by itself */
+.chips.searching .search input,.picker.zoomed .search input{opacity:1;transition-delay:.22s}
+.chips.searching .chip{opacity:0;transform:scale(.9) translateX(-10px);filter:blur(3px);pointer-events:none}
+.sugg{position:absolute;left:0;right:0;bottom:calc(100% + 8px);min-width:240px;display:none;padding:6px;border-radius:20px;z-index:5}
+.sugg.on{display:block}
+.sugg button{display:flex;flex-direction:column;align-items:flex-start;width:100%;padding:8px 10px;border-radius:14px;text-align:left}
+.sugg button:hover,.sugg button.act{background:var(--soft-2)}
+.sugg b{font-size:14px;line-height:18px}.sugg span{font-size:12px;line-height:16px;color:var(--ink-2)}
+.sugg .src{display:block;padding:6px 10px 2px;font-size:11px;color:var(--ink-3);font-weight:600}
+.zoom{position:absolute;left:var(--s4);bottom:calc(env(safe-area-inset-bottom) + var(--s4) + 44px);display:flex;flex-direction:column;gap:var(--s2);z-index:3}
+.zoom button{width:44px;height:44px;border-radius:50%;font-size:22px;font-weight:500;display:grid;place-items:center}
+/* place preview: picking a city shows this first; "Show weather" opens it on the main page */
+.pk-card{position:absolute;left:calc(var(--s4) + 56px);right:var(--s4);margin-left:auto;max-width:420px;bottom:calc(env(safe-area-inset-bottom) + var(--s4) + 44px + 40px + var(--s3));display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:var(--s2) var(--s3);padding:var(--s3) var(--s3) var(--s3) var(--s4);touch-action:none;border-radius:24px;z-index:4;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .22s ease,transform .3s cubic-bezier(.25,.8,.3,1)}
+.pk-card.on{opacity:1;transform:none;pointer-events:auto}
+.pk-card .pc-ic svg{width:34px;height:36px;display:block}
+.pk-card .pc-tx{min-width:0;display:grid}
+.pk-card b{font-size:16px;line-height:20px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-card .pc-tx span{font-size:12px;line-height:16px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-card .pc-t{font-family:var(--num);font-weight:400;font-size:24px;line-height:1.1;letter-spacing:0}
+.pk-card .pc-go{grid-column:1/-1;height:40px;border-radius:99px;background:#004e98;color:#fff;font-size:14px;font-weight:700}
+.pk-card .pc-go:active{transform:scale(.98)}
+.pk-card .pc-x{grid-row:1;grid-column:4;align-self:start;width:28px;height:28px;margin:-4px -4px 0 0;border-radius:50%;font-size:17px;line-height:28px;color:var(--ink-2);background:rgba(66,62,55,.08)}
+
+.rise{opacity:0;transform:translateY(12px);animation:rise .7s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes rise{to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rise{opacity:1;transform:none}}
+@media print{#scene,.grain,.grade,.picker{display:none}.glass{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<div class="grade"></div>
+<div class="grain" id="grain"></div>
+<svg id="lgDefs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+
+<main class="app">
+  <header class="head glass rise">
+    <div class="head-top">
+      <div class="head-l">
+        <h1 class="cond" id="cond">Loading</h1>
+        <button class="loc label" id="locBtn" aria-label="Choose a place on Earth"><b></b><span id="locName">Boise</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div class="head-r">
+        <div class="temp" id="temp">--</div>
+        <div class="meta"><span id="hilo"></span><span class="units" id="units" role="group" aria-label="Temperature unit"><button data-u="F">°F</button><button data-u="C">°C</button></span></div>
+      </div>
+    </div>
+    <!-- timeline merged into the title card, divided by a hairline -->
+    <div class="head-hours">
+      <p class="summary" id="summary"></p>
+      <div class="tile-head" style="margin-bottom:var(--s2)">
+        <div class="seg" id="hrSeg" role="tablist" aria-label="Timetable view"><button data-m="normal" role="tab">Normal</button><button data-m="rain" role="tab">Rain</button><button data-m="wind" role="tab">Wind</button></div>
+        <span class="label" id="hrsNote">Next 48 h</span>
+      </div>
+      <div class="scroller"><div class="hours" id="hours"></div></div>
+    </div>
+  </header>
+
+  <div class="minis rise" style="animation-delay:.06s"><div class="glass mini" id="miniRain"></div><div class="glass mini" id="miniSun"></div></div>
+
+  <section class="glass flat tile rise" style="animation-delay:.12s">
+    <div class="tile-head"><span class="label">15‑Day Forecast</span><span class="label" id="ensNote">Ensemble range</span></div>
+    <div class="days" id="days"></div>
+    <div class="legend"><span><i style="background:linear-gradient(90deg,#75b8c8,#f2c57d)"></i>Most likely</span><span><i style="background:rgba(117,184,200,.45)"></i>Could reach (10–90%)</span></div>
+  </section>
+
+  <!-- the live Earth closes the page: centred on the chosen place, real day / night and clouds; tap to explore -->
+  <button class="earth-end" id="earthBtn" aria-label="Explore Earth and choose a place">
+    <span class="ee-globe"><canvas id="miniEarth"></canvas><canvas class="dof"></canvas></span>
+    <span class="ee-tag glass" id="eeTag"><b></b><span id="eeName">Boise</span><i>Explore Earth</i></span>
+  </button>
+
+</main>
+<!-- footer lives outside the grid, as one solid block that continues the Earth band (no gaps, no gradients to tear) -->
+<footer class="foot">
+  <button class="src" id="srcBtn" title="Tap to connect your WeatherNext 3 server">Sample data · Connect server</button>
+  <span>WeatherNext 3 by Google DeepMind. Experimental, not an official forecast.<br>Always follow alerts from your local weather service.</span>
+  <span class="credit" id="imgCredit">Earth imagery: NASA</span>
+</footer>
+
+<div class="picker" id="picker" aria-hidden="true">
+  <div class="bigearth" id="bigWrap"><canvas id="bigEarth"></canvas><canvas class="dof big"></canvas><div class="labels" id="labels"></div></div>
+  <div class="pk-head"><h2>Pick a place</h2><p>Drag to spin · pinch, scroll or double‑tap to zoom · tap to pick</p></div>
+  <button class="close glass" id="closePk" aria-label="Close">×</button>
+  <div class="pk-bar"><div class="chips" id="chips"></div></div>
+  <div class="pk-card glass" id="pkCard" aria-live="polite"><div class="pc-ic" id="pcIc"></div><div class="pc-tx"><b id="pcName"></b><span id="pcMeta"></span></div><div class="pc-t" id="pcTemp"></div><button class="pc-go" id="pcGo">Show weather</button><button class="pc-x" id="pcX" aria-label="Dismiss">×</button></div>
+  <div class="zoom"><button class="glass" id="zIn" aria-label="Zoom in">+</button><button class="glass" id="zOut" aria-label="Zoom out">−</button></div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

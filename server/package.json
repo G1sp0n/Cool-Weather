@@ -1,0 +1,9 @@
+{
+  "name": "glass-weather-api",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node index.js" },
+  "dependencies": { "@google-cloud/bigquery": "^7.9.0" }
+}
