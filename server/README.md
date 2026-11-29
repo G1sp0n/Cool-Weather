@@ -13,14 +13,15 @@ A small server that reads the real WeatherNext 3 forecast from BigQuery and give
 ```
 gcloud run deploy glass-weather-api \
   --source . --region us-central1 --allow-unauthenticated \
-  --set-env-vars DATASET=my-weather-app.weathernext_3
+  --set-env-vars DATASET=my-weather-app.weathernext_3,FAMILY_KEY=pick-a-long-secret
 ```
 Give the Cloud Run service account the **BigQuery Job User** and **BigQuery Data Viewer** roles in your project.
 
-Test it: `https://YOUR-SERVICE-URL/forecast?lat=43.62&lon=-116.2`
+Test it: `https://YOUR-SERVICE-URL/forecast?lat=43.62&lon=-116.2&key=pick-a-long-secret` (without the key it answers "family key needed").
 
 ## 3. Connect the app
-Tap **Sample data · Connect server** at the bottom of the app and paste your service URL.
+Tap **Sample data · Connect server** at the bottom of the app, paste your service URL, then the family key.
+For family: send them one link, `https://YOUR-SITE/?server=YOUR-SERVICE-URL&key=pick-a-long-secret`. Opening it once saves both on their phone. Only share it with people you know (the WeatherNext terms allow sharing with known people, not the public).
 
 ## 4. Optional: Google city search
 1. Turn on the Geocoding API and create an API key limited to it: https://developers.google.com/maps/documentation/geocoding/guides-v3/get-api-key (this needs billing on; Google charges per search beyond the free monthly credit).

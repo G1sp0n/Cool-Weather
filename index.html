@@ -212,6 +212,8 @@ html.light .range{background:rgba(52,66,84,.1)}
 
 .foot{position:relative;z-index:1;margin-top:-1px !important;box-shadow:0 60vh 0 60vh #081226;display:flex;flex-direction:column;align-items:center;gap:var(--s2);width:100%;margin:0;padding:var(--s2) var(--s4) calc(env(safe-area-inset-bottom) + var(--s8));text-align:center;font-size:12px;line-height:16px;color:rgba(255,255,255,.8);background:#081226}
 .foot .credit{font-size:11px;line-height:16px;opacity:.75}
+.foot .legal{max-width:520px;font-size:10.5px;line-height:15px;opacity:.6;text-wrap:pretty}
+.foot .legal a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 /* the data note is the button itself: plain text with a dotted underline */
 .src{padding:2px 4px;font-size:12px;line-height:16px;font-weight:700;color:rgba(255,255,255,.92);text-decoration:underline dotted rgba(255,255,255,.5);text-underline-offset:3px;border-radius:6px}
 .src:hover{color:#fff;text-decoration-color:#fff} .src:active{opacity:.7} .src:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -448,6 +450,7 @@ html.light .ds-panel{--ds-b:1.06;background:linear-gradient(165deg,rgba(255,255,
 <footer class="foot">
   <button class="src" id="srcBtn" title="Tap to connect your WeatherNext 3 server">Sample data · Connect server</button>
   <span>WeatherNext 3 by Google DeepMind. Experimental, not an official forecast.<br>Always follow alerts from your local weather service.</span>
+  <span class="legal">Forecast data Copyright 2024-6 Google LLC, used under the <a href="https://storage.googleapis.com/weathernext-public/terms-of-use.pdf" target="_blank" rel="noopener">GDM Real-Time Weather Forecasting Experimental Data Terms of Use</a>; data older than 1 hour under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Modified by this app: resampled to hourly and local time, converted to °F/°C and in/mm, and combined into conditions and daily summaries. Not endorsed by Google.</span>
   <span class="credit" id="imgCredit">Earth imagery: NASA</span>
 </footer>
 <!-- day page: a glass sheet that rises from the bottom when you tap a day in the 15-day list -->

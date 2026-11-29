@@ -1,4 +1,4 @@
-import { CITIES, WORLD, searchLocal, searchOnline, clamp, local, tzOffsetMin, sunAltitude, sunTimes, fetchReal, sample, condition, LABEL, humidity, daily } from "./data.js";
+import { CITIES, WORLD, searchLocal, searchOnline, clamp, local, tzOffsetMin, sunAltitude, sunTimes, fetchReal, apiUrl, sample, condition, LABEL, humidity, daily } from "./data.js";
 // the 3D Earth (three.js + NASA photos) is the heaviest part of the page, so it loads lazily: when you scroll
 // near the bottom globe, open the picker, or once the page has been idle for a few seconds
 let createEarth = null, imagery = null;
@@ -82,7 +82,7 @@ async function load() {
   let fc = null;
   if (state.api) {
     try { fc = await fetchReal(state.api, place); state.note = `Live · WeatherNext 3${fc.init ? " · run " + new Date(fc.init).toISOString().slice(11, 16) + " UTC" : ""}`; }
-    catch (e) { state.note = "Server unreachable, showing sample data"; }
+    catch (e) { state.note = e.message === "key" ? "Wrong family key · tap to fix" : "Server unreachable, showing sample data"; }
   }
   if (!fc) { fc = sample(place); if (!state.api) state.note = "Sample data · Connect server"; }
   state.fc = fc;
@@ -360,10 +360,24 @@ addEventListener("keydown", e => { if (e.key === "Escape") closePicker(); });
 $("units").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.u !== state.unit) { state.unit = b.dataset.u; store.set("gw_unit", state.unit); render(); } };
 $("hrSeg").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.m !== state.hr) { state.hr = b.dataset.m; store.set("gw_hr", state.hr); renderHours(); $("hours").parentElement.scrollLeft = 0; } };
 $("srcBtn").onclick = () => {
-  const v = prompt("Paste your WeatherNext 3 server URL (leave empty for sample data):", state.api || "https://");
+  const [b0, s0 = ""] = (state.api || "").split("?"), k0 = new URLSearchParams(s0).get("key") || "";
+  const v = prompt("Paste your WeatherNext 3 server URL (leave empty for sample data):", b0 || "https://");
   if (v === null) return;
-  state.api = v.trim() === "https://" ? "" : v.trim(); store.set("gw_api", state.api); load();
+  const base = v.trim() === "https://" ? "" : v.trim().split("?")[0];
+  let key = new URLSearchParams(v.split("?")[1] || "").get("key") || "";
+  if (base && !key) { const k = prompt("Family key (leave empty if your server has none):", k0); if (k === null) return; key = k.trim(); }
+  state.api = base ? base + (key ? "?key=" + encodeURIComponent(key) : "") : "";
+  store.set("gw_api", state.api); AIR.clear(); load();
 };
+// family link: opening the site as …/?server=URL&key=KEY saves both, so family members just tap a link once
+{
+  const q = new URLSearchParams(location.search), sv = q.get("server");
+  if (sv) {
+    state.api = sv.split("?")[0] + (q.get("key") ? "?key=" + encodeURIComponent(q.get("key")) : "");
+    store.set("gw_api", state.api);
+    history.replaceState(null, "", location.pathname); // hide the key from the address bar
+  }
+}
 
 $("chips").innerHTML = `<button class="chip glass me" data-me>● My location</button>` +
   ["New York", "London", "Moscow", "Tokyo"].map((n, i) => `<button class="chip glass city${i > 1 ? " extra" : ""}" data-n="${n}">${n}</button>`).join("") +
@@ -554,7 +568,7 @@ function airFor(place) {
     try {
       const ctl = new AbortController(); setTimeout(() => ctl.abort(), 9000);
       const direct = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&hourly=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,uv_index&timeformat=unixtime&forecast_days=7`;
-      const via = state.api ? `${state.api.replace(/\/$/, "")}/air?lat=${place.lat}&lon=${place.lon}` : null; // your server passes it through (works even where the page may not call outside sites)
+      const via = state.api ? apiUrl(state.api, "/air", { lat: place.lat, lon: place.lon }) : null; // your server passes it through (works even where the page may not call outside sites)
       let r = null;
       if (via) { try { r = await fetch(via, { signal: ctl.signal }); } catch { r = null; } }
       if (!r || !r.ok) r = await fetch(direct, { signal: ctl.signal });

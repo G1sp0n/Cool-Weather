@@ -70,11 +70,18 @@ export function sunTimes(place, dayStartUTC) {
 }
 
 // ---------- real WeatherNext 3 via your server ----------
+// the saved server address may carry the family key, e.g. https://glass-weather-api-xyz.run.app?key=sunny-otter-42
+export function apiUrl(base, path, q) {
+  const [b, s = ""] = base.trim().split("?"), key = new URLSearchParams(s).get("key"), p = new URLSearchParams(q);
+  if (key) p.set("key", key);
+  return `${b.replace(/\/+$/, "")}${path}?${p}`;
+}
 export async function fetchReal(apiBase, place) {
-  const url = `${apiBase.replace(/\/$/, "")}/forecast?lat=${place.lat.toFixed(3)}&lon=${place.lon.toFixed(3)}`;
+  const url = apiUrl(apiBase, "/forecast", { lat: place.lat.toFixed(3), lon: place.lon.toFixed(3) });
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
   try {
     const r = await fetch(url, { signal: ctl.signal });
+    if (r.status === 401) throw new Error("key");
     if (!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json();
     const hourly = j.hourly.map(h => ({ ...h, t: Date.parse(h.time) })).filter(h => h.t >= Date.now() - 36e5);
@@ -175,7 +182,7 @@ export async function searchOnline(q, apiBase) {
   const ctl = new AbortController(); setTimeout(() => ctl.abort(), 5000);
   if (apiBase) {
     try {
-      const r = await fetch(`${apiBase.replace(/\/$/, "")}/geocode?q=${encodeURIComponent(q)}`, { signal: ctl.signal });
+      const r = await fetch(apiUrl(apiBase, "/geocode", { q }), { signal: ctl.signal });
       if (r.ok) { const j = await r.json(); if (j.results?.length) return { source: "Google", results: j.results }; }
     } catch {}
   }

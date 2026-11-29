@@ -7,6 +7,7 @@ import { BigQuery } from "@google-cloud/bigquery";
 const bq = new BigQuery();
 const DATASET = process.env.DATASET;           // e.g. my-weather-app.weathernext_3
 const ORIGIN = process.env.ALLOW_ORIGIN || "*"; // set to your site's URL in production
+const FAMILY_KEY = process.env.FAMILY_KEY || ""; // only people whose app has this key get forecasts (the terms only allow sharing with people you know)
 const T01 = `\`${DATASET}.weathernext_3_0_0_0p1deg\``;
 const T005 = `\`${DATASET}.weathernext_3_0_0_0p05deg\``;
 const cache = new Map(); // key -> { at, body }
@@ -117,6 +118,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   res.setHeader("Access-Control-Allow-Origin", ORIGIN);
   res.setHeader("Content-Type", "application/json");
+  if (FAMILY_KEY && url.searchParams.get("key") !== FAMILY_KEY) { res.writeHead(401); return res.end('{"error":"family key needed"}'); }
   if (url.pathname === "/geocode") return geocode(url, res);
   if (url.pathname === "/air") return air(url, res);
   if (url.pathname !== "/forecast") { res.writeHead(404); return res.end('{"error":"not found"}'); }
