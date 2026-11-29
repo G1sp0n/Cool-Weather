@@ -751,7 +751,7 @@ $("dsSeg").onclick = e => { const b = e.target.closest("button"); if (b && b.dat
     if (!raf) raf = requestAnimationFrame(flush); };
   box.addEventListener("pointerdown", e => { box.setPointerCapture(e.pointerId); rect = box.getBoundingClientRect(); pick(e); });
   box.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "mouse") pick(e); });
-  const up = () => { rect = null; };
+  const up = e => { rect = null; if (e.pointerType !== "mouse") { want = null; if (!raf) raf = requestAnimationFrame(flush); } }; // touch / pen: the cursor lives only while the finger is on the graph
   box.addEventListener("pointerup", up); box.addEventListener("pointercancel", up);
   box.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { rect = null; want = null; if (!raf) raf = requestAnimationFrame(flush); } });
 }
@@ -791,3 +791,23 @@ $("dsSeg").onclick = e => { const b = e.target.closest("button"); if (b && b.dat
   }
 }
 addEventListener("resize", () => { if (DS.open) renderDay(); });
+
+{ // the footer stays folded under the Earth; tap the empty strip below the Earth to open it, tap empty space again to fold it
+  const foot = document.querySelector(".foot");
+  const set = open => {
+    foot.style.maxHeight = open ? foot.scrollHeight + "px" : "";
+    foot.classList.toggle("fold", !open); foot.setAttribute("aria-expanded", open);
+    if (open) { // follow the footer down while it opens, then land exactly at the very bottom
+      const end = () => document.documentElement.scrollHeight - innerHeight, t0 = performance.now();
+      const follow = () => { scrollTo({ top: end(), behavior: "instant" }); if (performance.now() - t0 < 460) requestAnimationFrame(follow); else scrollTo({ top: end(), behavior: "smooth" }); };
+      requestAnimationFrame(follow);
+    }
+  };
+  foot.addEventListener("click", e => {
+    if (e.target.closest("a, button") && !foot.classList.contains("fold")) return; // links and the server button work as usual
+    e.preventDefault(); set(foot.classList.contains("fold"));
+  });
+  foot.tabIndex = 0; foot.setAttribute("role", "button"); foot.setAttribute("aria-label", "Show sources and info");
+  foot.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); set(foot.classList.contains("fold")); } });
+  set(false);
+}

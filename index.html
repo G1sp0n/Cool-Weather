@@ -217,6 +217,14 @@ html.light .range{background:rgba(52,66,84,.1)}
 
 .foot{position:relative;z-index:1;margin-top:-1px !important;box-shadow:0 60vh 0 60vh #081226;display:flex;flex-direction:column;align-items:center;gap:var(--s2);width:100%;margin:0;padding:var(--s2) var(--s4) calc(env(safe-area-inset-bottom) + var(--s8));text-align:center;font-size:12px;line-height:16px;color:rgba(255,255,255,.8);background:#081226}
 .foot .credit{font-size:11px;line-height:16px;opacity:.75}
+/* folded footer: just a quiet strip with a small handle under the Earth; opens on tap */
+.foot{transition:max-height .4s cubic-bezier(.2,.9,.25,1);overflow:hidden;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.foot.fold{max-height:calc(env(safe-area-inset-bottom) + 44px) !important}
+.foot>*{transition:opacity .25s ease .1s}
+.foot.fold>*{opacity:0;pointer-events:none;transition-delay:0s}
+.foot::before{content:"";flex:none;width:36px;height:4px;border-radius:4px;background:rgba(255,255,255,.22);margin:6px 0 2px;transition:opacity .2s}
+.foot:not(.fold)::before{opacity:.5}
+.foot:focus-visible{outline:2px solid rgba(255,255,255,.6);outline-offset:-4px}
 .foot .legal{max-width:520px;font-size:10.5px;line-height:15px;opacity:.6;text-wrap:pretty}
 .foot .legal a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 /* the data note is the button itself: plain text with a dotted underline */
@@ -416,7 +424,7 @@ html.light .ds-panel>.ds-chart{background:rgba(255,255,255,.42);box-shadow:inset
 html.light .ds-chart .past{fill:#1c2a40;opacity:.045}
 .ds-chart .cur-l .v{font-size:24px;font-weight:800;paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:3px}
 .ds-chart .cur-tip{position:absolute;left:0;top:0;pointer-events:none;display:grid;gap:1px;padding:6px 11px 7px;border-radius:14px;opacity:0;transition:opacity .12s ease-out;will-change:transform;contain:layout paint;
-  background:rgba(20,26,38,.46);-webkit-backdrop-filter:blur(10px) saturate(150%);backdrop-filter:blur(10px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.08),0 6px 16px -8px rgba(0,0,0,.5)}
+  background:rgba(78,88,106,.5);-webkit-backdrop-filter:blur(10px) saturate(150%);backdrop-filter:blur(10px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(255,255,255,.08),0 6px 16px -8px rgba(0,0,0,.5)}
 html.light .ds-chart .cur-tip{background:rgba(234,240,248,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 0 0 1px rgba(40,60,90,.1),0 6px 16px -10px rgba(20,32,52,.3)} /* light: soft blue-grey, not glaring white */
 .ds-chart .cur-tip.on{opacity:1}
 .ds-chart .cur-tip b{font:800 24px/1.05 var(--num);letter-spacing:-.01em;white-space:nowrap}
