@@ -84,9 +84,12 @@ export async function fetchReal(apiBase, place) {
     if (r.status === 401) throw new Error("key");
     if (!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json();
-    const hourly = j.hourly.map(h => ({ ...h, t: Date.parse(h.time) })).filter(h => h.t >= Date.now() - 36e5);
+    const all = j.hourly.map(h => ({ ...h, t: Date.parse(h.time) })), cut = Date.now() - 36e5;
+    const hourly = all.filter(h => h.t >= cut);
+    const seen = new Set(), past = [...(j.past || []).map(h => ({ ...h, t: Date.parse(h.time) })), ...all.filter(h => h.t < cut)]
+      .filter(h => h.t < cut && !seen.has(h.t) && seen.add(h.t)).sort((a, b) => a.t - b.t);
     if (hourly.length < 24) throw new Error("Too little data");
-    return { source: "real", init: j.init_time, hourly };
+    return { source: "real", init: j.init_time, hourly, past };
   } finally { clearTimeout(to); }
 }
 
@@ -104,18 +107,18 @@ export function sample(place) {
   const base = 25 - 0.4 * alat + season;
   const wet = alat < 15 ? 1.4 : (place.lon > 40 && place.lon < 60 && place.lat > 15 && place.lat < 30) ? 0.15 : 1;
   const amp = 10 - 0.05 * alat;
-  const hourly = [];
-  for (let i = 0; i < 360; i++) {
+  const hourly = [], past = [];
+  for (let i = -48; i < 360; i++) {
     const t = t0 + i * 36e5;
     const altSun = sunAltitude(new Date(t), place.lat, place.lon);
     const lh = local(place, t).getUTCHours();
     const c = clamp(0.5 + 0.36 * Math.sin(i / 19 + ph[0]) + 0.2 * Math.sin(i / 6.5 + ph[1]) + (wet - 1) * 0.15, 0, 1);
     const anom = 3.6 * Math.sin(i / 60 + ph[2]) + 2 * Math.sin(i / 31 + ph[3]);
     const temp = base + anom + 0.5 * amp * (1 - 0.5 * c) * Math.cos(6.283 * (lh - 15) / 24);
-    const spread = 0.6 + i / 24 * 0.42;
+    const spread = i < 0 ? 0.3 : 0.6 + i / 24 * 0.42; // past hours: what happened, so a narrow band
     const rain = c > 0.8 ? (c - 0.8) * 8 * wet : 0;
     const u = 2.5 * Math.sin(i / 23 + ph[4]) + 1.5, v = 2.5 * Math.cos(i / 29 + ph[5]);
-    hourly.push({
+    (i < 0 ? past : hourly).push({
       t, time: new Date(t).toISOString(), temp, temp10: temp - spread * 1.4, temp90: temp + spread * 1.4,
       dew: temp - (2.5 + 9 * (1 - c)) + (wet - 1) * 3,
       wind: Math.max(0.4, Math.hypot(u, v) + 1.6 * c), dir: (Math.atan2(-u, -v) / rad + 360) % 360,
@@ -124,7 +127,7 @@ export function sample(place) {
       solar: Math.max(0, Math.sin(altSun * rad)) * 1000 * (1 - 0.72 * c)
     });
   }
-  return { source: "sample", hourly };
+  return { source: "sample", hourly, past };
 }
 
 // ---------- derived ----------
@@ -134,6 +137,9 @@ export function condition(h) {
   return h.cloud > 0.78 ? "cloud" : h.cloud > 0.4 ? "partly" : "clear";
 }
 export const LABEL = { clear: ["Sunny", "Clear"], partly: ["Partly Cloudy", "Partly Cloudy"], cloud: ["Overcast", "Overcast"], fog: ["Foggy", "Foggy"], drizzle: ["Drizzle", "Drizzle"], rain: ["Rain", "Rain"], snow: ["Snow", "Snow"] };
+// the title on the main card is always two short lines, so the big number next to it is always the same size
+export const LINES = { clear: [["Sunny", "Clear sky"], ["Clear", "Starry sky"]], partly: [["Partly", "Cloudy"], ["Partly", "Cloudy"]], cloud: [["Overcast", "Grey sky"], ["Overcast", "Dark sky"]],
+  fog: [["Foggy", "Low haze"], ["Foggy", "Low haze"]], drizzle: [["Light", "Drizzle"], ["Light", "Drizzle"]], rain: [["Rainy", "Showers"], ["Rainy", "Showers"]], snow: [["Snowy", "Flurries"], ["Snowy", "Flurries"]] };
 
 export function humidity(h) {
   const a = 17.625, b = 243.04;
@@ -141,14 +147,14 @@ export function humidity(h) {
 }
 
 // group hourly into local calendar days
-export function daily(place, hourly) {
+export function daily(place, hourly, days = 15) {
   const map = new Map();
   for (const h of hourly) {
     const ld = local(place, h.t); const key = ld.toISOString().slice(0, 10);
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(h);
   }
-  return [...map.entries()].slice(0, 15).map(([key, H]) => {
+  return [...map.entries()].slice(0, days).map(([key, H]) => {
     const lo = Math.min(...H.map(h => h.temp)), hi = Math.max(...H.map(h => h.temp));
     const sum = k => H.reduce((s, h) => s + h[k], 0);
     const wet50 = H.some(h => h.rain > 0.1), wet75 = H.some(h => h.rain75 > 0.1), wet90 = H.some(h => h.rain90 > 0.1);

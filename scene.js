@@ -217,12 +217,12 @@ export function createScene(canvas) {
     const grey = cl01((k - 0.7) / 0.25); // overcast turns everything greyer
     const lit = mixc(mixc(litNight, litDay, day), [214, 218, 224], grey * 0.6).map(v => v * (0.55 + 0.45 * Math.max(dayL, night)));
     const shade = mixc(mixc(shadeNight, shadeDay, day), [120, 128, 140], grey * 0.7);
-    const W2 = Math.max(W, 360), kWide = Math.max(1, W2 / 1000); // wide screens: coarser texture pixels (same cost), never stretched
+    const W2 = Math.max(W, 360), kWide = Math.max(1, W2 / 1300); // wide screens: coarser texture pixels (same cost), never stretched
     const nightA = 1 - night * 0.35;
     const layers = [ // far → near; each is a band of the sky. Higher = smaller, flatter, hazier, slower (perspective)
-      { scale: 9, squash: 1.9, top: 0.0, bottom: 0.36, cov: 0.22 + k * 0.5, absorb: 0.9, alpha: 0.85 * nightA, speed: 0.35, haze: 0.22, res: 3 },
-      { scale: 5.5, squash: 1.6, top: 0.12, bottom: 0.64, cov: 0.24 + k * 0.5, absorb: 1.0, alpha: 0.95 * nightA, speed: 0.6, haze: 0.08, res: 3 },
-      { scale: 3.2, squash: 1.4, top: 0.38, bottom: 1.0, cov: 0.26 + k * 0.5, absorb: 1.1, alpha: 1 * nightA, speed: 1, haze: 0, res: 3 }
+      { scale: 9, squash: 1.9, top: 0.0, bottom: 0.36, cov: 0.22 + k * 0.5, absorb: 0.9, alpha: 0.85 * nightA, speed: 0.35, haze: 0.22, res: 2 },
+      { scale: 5.5, squash: 1.6, top: 0.12, bottom: 0.64, cov: 0.24 + k * 0.5, absorb: 1.0, alpha: 0.95 * nightA, speed: 0.6, haze: 0.08, res: 2 },
+      { scale: 3.2, squash: 1.4, top: 0.38, bottom: 1.0, cov: 0.26 + k * 0.5, absorb: 1.1, alpha: 1 * nightA, speed: 1, haze: 0, res: 2 }
     ];
     const gen = ++cloudGen; // a newer weather update cancels layers still being built
     layers.forEach((o, i) => setTimeout(() => { // one layer per task, so building never freezes the page

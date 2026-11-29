@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Weather">
 <title>Glass Weather</title>
 <style>
 @font-face{font-family:"Headline";src:local("Benzin Bold"),local("Benzin-Bold"),local("Benzin");font-weight:700 900}
@@ -84,6 +88,7 @@ html.light{
   display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap)}
 .col{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);min-width:0;align-content:start}
 @media(min-width:420px){.app{padding-left:var(--s4);padding-right:var(--s4)}}
+@media(max-width:759px){.app{padding-top:calc(env(safe-area-inset-top) + clamp(130px,26vh,240px))}} /* phones: less sky on top, so the first card is never cut off */
 @media(min-width:760px){
   .app{max-width:880px}
   .mini{min-height:156px}
@@ -126,7 +131,7 @@ html.light .glass.flat{background:linear-gradient(165deg,rgba(255,255,255,.44),r
 .head-l,.head-r{display:contents}
 .cond{grid-column:1;grid-row:1;align-self:center} .temp{grid-column:2;grid-row:1;justify-self:end;align-self:center}
 .loc{grid-column:1;grid-row:2;align-self:center;justify-self:start;width:auto} .meta{grid-column:2;grid-row:2;justify-self:end;align-self:center}
-.cond{font-family:var(--head);font-weight:900;font-size:clamp(38px,11.5vw,84px);line-height:1.02;letter-spacing:-.045em;padding-top:.06em;text-wrap:balance;overflow-wrap:anywhere;hyphens:auto;color:var(--fg)}
+.cond{font-family:var(--head);font-weight:900;font-size:clamp(34px,10vw,76px);line-height:1.02;letter-spacing:-.045em;padding-top:.06em;text-wrap:balance;overflow-wrap:anywhere;hyphens:auto;color:var(--fg)}
 /* gradient text only paints inside its box, so the box keeps room above the digits */
 .temp{display:block;width:max-content;padding:.12em .06em .04em 0;font-family:var(--num);font-weight:700;font-size:clamp(52px,15vw,116px);line-height:1;letter-spacing:-.02em;text-align:right;
   background:linear-gradient(165deg,color-mix(in srgb,var(--t1,#cdeef4) 72%,#fff) 0%,var(--t1,#cdeef4) 26%,var(--t2,#75b8c8) 68%,color-mix(in srgb,var(--t2,#75b8c8) 78%,#00306b) 100%);-webkit-background-clip:text;background-clip:text;color:transparent} /* bright top, deeper bottom: more pop, still smooth */
@@ -344,7 +349,8 @@ html.light .ds-back{background:rgba(220,230,240,.18)}
 .dsheet.on .ds-panel{transform:translate(-50%,0);visibility:visible;transition:transform .42s cubic-bezier(.2,.9,.25,1),visibility 0s}
 .ds-panel.drag{transition:none}
 html:not(.light) .ds-panel{--ds-b:.8;background:linear-gradient(165deg,rgba(32,40,56,.42),rgba(16,20,30,.55))}
-html.light .ds-panel{--ds-b:1.06;background:linear-gradient(165deg,rgba(255,255,255,.5),rgba(240,244,250,.36))}
+html.light .ds-panel{--ds-b:.93;background:linear-gradient(165deg,rgba(222,231,242,.62),rgba(205,216,231,.58));
+  -webkit-backdrop-filter:blur(26px) saturate(115%) brightness(var(--ds-b));backdrop-filter:blur(26px) saturate(115%) brightness(var(--ds-b))} /* cooler and a bit darker, so the graph lines show */
 @media(min-width:760px){.ds-panel{height:calc(100dvh - 40px);width:min(100%,calc(880px - 2 * var(--s4)));border-radius:32px 32px 0 0;padding:var(--s3) var(--s6) var(--s6)}} /* desktop: exactly as wide as the tiles, so the side space stays */
 @media(min-width:1024px){.ds-panel{width:min(100%,calc(920px - 2 * var(--s4)))}}
 .ds-grab{display:grid;place-items:center;height:22px;cursor:grab;touch-action:none}
@@ -373,6 +379,7 @@ html.light .ds-panel{--ds-b:1.06;background:linear-gradient(165deg,rgba(255,255,
 .ds-chart svg{display:block;width:100%;height:100%;overflow:visible}
 .ds-chart text{font:600 11px var(--body);fill:var(--fg-3)}
 .ds-chart .gl{stroke:var(--fg-line);stroke-width:1}
+html.light .ds-chart .gl{stroke:rgba(40,60,90,.16)}
 /* key numbers, no prose */
 .ds-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2);margin-top:var(--s4)}
 @media(min-width:560px){.ds-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -381,6 +388,24 @@ html.light .ds-panel{--ds-b:1.06;background:linear-gradient(165deg,rgba(255,255,
 .ds-stats b{font-family:var(--num);font-weight:700;font-size:22px;line-height:1.1;color:var(--fg);white-space:nowrap}
 .ds-stats b small{font-family:var(--body);font-size:12px;font-weight:700;color:var(--fg-2);margin-left:2px}
 .ds-stats i{font-style:normal;font-size:12px;font-weight:600;color:var(--fg-2)}
+.cond>span{display:block;white-space:nowrap} /* always exactly two lines */
+/* the graph sits in its own darker well, apart from the header and numbers */
+.ds-panel>.ds-chart{margin:0 0 var(--s3);border-radius:22px;background:rgba(0,0,0,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 0 0 1px rgba(255,255,255,.05)}
+html.light .ds-panel>.ds-chart{background:rgba(255,255,255,.42);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 0 0 1px rgba(40,60,90,.07)}
+.ds-chart .past{fill:#000;opacity:.22} /* dark: hours already gone sit in shadow */
+html.light .ds-chart .past{fill:#1c2a40;opacity:.07}
+.ds-chart .cur-l .v{font-size:24px;font-weight:800;paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:3px}
+.ds-chart .cur-tip{position:absolute;left:0;top:0;pointer-events:none;display:grid;gap:1px;padding:6px 11px 7px;border-radius:14px;opacity:0;transition:opacity .12s ease-out;will-change:transform;contain:layout paint;
+  background:rgba(20,26,38,.46);-webkit-backdrop-filter:blur(10px) saturate(150%);backdrop-filter:blur(10px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.08),0 6px 16px -8px rgba(0,0,0,.5)}
+html.light .ds-chart .cur-tip{background:rgba(255,255,255,.62);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 0 0 1px rgba(40,60,90,.08),0 6px 16px -10px rgba(20,32,52,.3)}
+.ds-chart .cur-tip.on{opacity:1}
+.ds-chart .cur-tip b{font:800 24px/1.05 var(--num);letter-spacing:-.01em;white-space:nowrap}
+.ds-chart .cur-tip span{font-size:12px;font-weight:700;color:var(--fg-2);white-space:nowrap}
+.ds-chart .ex{transition:opacity .14s ease-out} .ds-chart .ex.off{opacity:0} /* H / L fade out quickly near the cursor */
+.ds-chart .cur-l .h{font-size:13px;font-weight:700;fill:var(--fg-2)}
+html.light .ds-chart .cur-l .v{stroke:rgba(255,255,255,.75)}
+.ds-chart .past-t{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;fill:var(--fg-3)}
+.ds-strip button.past{opacity:.72}
 /* UV + air quality */
 .ds-more{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2);margin-top:var(--s2)}
 .ds-more>div{padding:var(--s4);border-radius:22px;background:var(--soft);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 1px rgba(255,255,255,.06);display:grid;gap:8px;min-width:0}
