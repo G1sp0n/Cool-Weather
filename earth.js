@@ -367,7 +367,7 @@ export function createEarth(canvas, opts = {}) {
   renderer.setPixelRatio(Math.min(MB ? 1 : 1.5, devicePixelRatio)); // page-end globe at 1x: it runs at twice the frame rate for the same cost
   // motion blur: draw the globe into an offscreen image, then lay it over the previous frame at 60% strength
   const mb = MB ? (() => {
-    const rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4 }); // keeps the edges antialiased
+    const rt = new THREE.WebGLRenderTarget(2, 2, { samples: 2 }); // light antialiasing (4x was twice the work for no visible gain under the blur)
     const K = 0.62; // share of the new frame; the rest is the previous frame fading out (no lasting ghosts)
     const vs = "varying vec2 u; void main(){ u=uv; gl_Position=vec4(position.xy,0.,1.); }";
     const base = { depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, vertexShader: vs };
@@ -514,8 +514,8 @@ export function createEarth(canvas, opts = {}) {
 
   let lastFrame = 0;
   function frame(now) {
+    if (!visible || !onScreen || (opts.isActive && !opts.isActive())) { setTimeout(() => requestAnimationFrame(frame), 250); return; } // idle: wake 4x a second, not 60-120x
     requestAnimationFrame(frame);
-    if (!visible || !onScreen || (opts.isActive && !opts.isActive())) return;
     // frame budget: header globe 15 fps; big globe 30 fps while moving, 12 fps when idle (clouds + dot glow only)
     const moving = anim || dragging || Math.abs(vel.lon) + Math.abs(vel.lat) > 0.5 || Math.abs(D - targetD) > 0.002 || (opts.autoSpin && opts.autoSpin());
     const fps = 30; // every globe runs at a steady 30 fps (moving or idle)

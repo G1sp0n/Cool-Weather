@@ -344,6 +344,24 @@ html.light .range{background:rgba(52,66,84,.1)}
 .dsheet{position:fixed;inset:0;z-index:40;pointer-events:none}
 .dsheet.on{pointer-events:auto}
 .ds-back{position:absolute;inset:0;background:rgba(6,12,24,.22);opacity:0;transition:opacity .35s ease;-webkit-backdrop-filter:blur(28px) saturate(130%);backdrop-filter:blur(28px) saturate(130%)} /* heavy blur over the frozen page around the sheet */
+/* clear / partly cloudy by day: white text, glass a little deeper so it reads on the blue sky (main page only; the day sheet keeps its own look) */
+html.light.bright .app,html.light.greyday .app{
+  --fg:#ffffff; --fg-2:rgba(255,255,255,.86); --fg-3:rgba(255,255,255,.7); --fg-line:rgba(255,255,255,.22); --rain:#d4efff;
+  --chip-fg:rgba(255,255,255,.86); --soft:rgba(255,255,255,.16); --soft-2:rgba(255,255,255,.2); --on-bg:#ffffff; --on-fg:#1d4f86;
+  --ic-line:rgba(255,255,255,.9); --ic-cl:#F2F8FE; --ic-cl2:#C6E2F7; --ic-mn:#E3F4FE; --ic-rn:#9fe0ff; --ic-drop:#bfe6ff;
+  --g-bg:linear-gradient(165deg,color-mix(in srgb,rgba(255,255,255,.2),var(--sky-top,#3a7bd5) 30%),color-mix(in srgb,rgba(255,255,255,.12),var(--sky-top,#3a7bd5) 36%));
+  --g-edge:inset 0 1px 0 rgba(255,255,255,.4),inset 0 0 0 1px rgba(255,255,255,.14);
+  --g-shadow:0 18px 40px -22px rgba(10,40,90,.35),0 2px 6px rgba(10,40,90,.1)}
+/* the 15-day tile sits over the dull blue-grey fade into the Earth, so it takes that colour, not the sky's */
+html.light.greyday .app .glass.flat{background:linear-gradient(180deg,rgba(78,88,104,.5),rgba(52,64,84,.58))}
+/* clear / partly by day: the glass runs top to bottom from sky blue (title card) through a blend (small tiles) to the dull Earth blue-grey (15-day) */
+html.light.bright .app{--g-bg:linear-gradient(180deg,color-mix(in srgb,rgba(255,255,255,.2),var(--sky-top,#3a7bd5) 32%),color-mix(in srgb,rgba(170,196,226,.22),var(--sky-top,#3a7bd5) 26%))}
+html.light.bright .app .glass.mini{background:linear-gradient(180deg,color-mix(in srgb,rgba(150,178,210,.24),var(--sky-top,#3a7bd5) 22%),color-mix(in srgb,rgba(112,134,162,.3),var(--sky-top,#3a7bd5) 12%))}
+html.light.bright .app .glass.flat{background:linear-gradient(180deg,color-mix(in srgb,rgba(104,124,150,.32),var(--sky-top,#3a7bd5) 10%) 0%,rgba(70,88,112,.38) 45%,rgba(52,68,92,.44) 100%)}
+/* bright days: the big temperature is white fading into light blue */
+html.light.bright .app .temp,html.light.greyday .app .temp{background:linear-gradient(165deg,#ffffff 0%,#f6fbff 28%,#d6ecff 70%,#b4dcff 100%);-webkit-background-clip:text;background-clip:text}
+html.light.greyday .app{--g-bg:linear-gradient(165deg,rgba(92,98,108,.5),rgba(66,72,82,.58));--g-edge:inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 0 1px rgba(255,255,255,.1);--on-fg:#3b4350;--soft:rgba(255,255,255,.14)}
+html.light.bright .app .range,html.light.greyday .app .range{background:rgba(255,255,255,.2)} html.light.bright .app .range .sp,html.light.greyday .app .range .sp{background:rgba(255,255,255,.28)}
 /* the Earth explorer keeps the dark look in light mode too */
 html.light .picker{color-scheme:dark;
   --fg:#ffffff; --fg-2:rgba(255,255,255,.80); --fg-3:rgba(255,255,255,.60); --fg-line:rgba(255,255,255,.12); --rain:#8fd3ff;

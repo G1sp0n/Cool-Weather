@@ -1,4 +1,4 @@
-import { CITIES, WORLD, searchLocal, searchOnline, clamp, local, tzOffsetMin, sunAltitude, sunTimes, fetchReal, apiUrl, sample, condition, LABEL, LINES, humidity, daily } from "./data.js";
+import { CITIES, WORLD, searchLocal, searchOnline, clamp, local, tzOffsetMin, sunAltitude, sunTimes, fetchReal, apiUrl, sample, condition, LABEL, LINES, HEAVY, titleFor, humidity, daily } from "./data.js";
 // the 3D Earth (three.js + NASA photos) is the heaviest part of the page, so it loads lazily: when you scroll
 // near the bottom globe, open the picker, or once the page has been idle for a few seconds
 let createEarth = null, imagery = null;
@@ -61,7 +61,7 @@ function barGradient(lo, hi) {
   return `linear-gradient(90deg,${stops.join(",")})`;
 }
 function tempColors(c) {
-  if (isLight()) { if (c < 0) return ["#5aa0d8", "#004e98"]; if (c < 10) return ["#5fa9bd", "#1f6fa8"]; if (c < 20) return ["#e2ad5a", "#b9772c"]; return ["#f2a85a", "#cf5f22"]; }
+  if (isLight() && !document.documentElement.matches(".bright, .greyday")) { if (c < 0) return ["#5aa0d8", "#004e98"]; if (c < 10) return ["#5fa9bd", "#1f6fa8"]; if (c < 20) return ["#e2ad5a", "#b9772c"]; return ["#f2a85a", "#cf5f22"]; }
   if (c < 0) return ["#b8dcff", "#5aa8f0"];
   if (c < 10) return ["#cdeef4", "#75b8c8"];
   if (c < 20) return ["#f8dca6", "#e8aa55"];
@@ -114,8 +114,10 @@ function render() {
   const night = h => alt(h) < -0.8;
   // light mode while the sun is up at the chosen place, dark mode after sunset
   const kNow = DEV.kind || condition(now);
-  const light = (DEV.time ? DEV_ALT[DEV.time] : sunAltitude(new Date(nowT), place.lat, place.lon)) > -0.8 && !["rain", "drizzle", "fog"].includes(kNow); // dark skies get the dark glass, so tiles match the weather
+  const light = (DEV.time ? DEV_ALT[DEV.time] : sunAltitude(new Date(nowT), place.lat, place.lon)) > -0.8 && !["rain", "drizzle", "fog", "snow"].includes(kNow); // dark skies get the dark glass, so tiles match the weather
   document.documentElement.classList.toggle("light", light);
+  document.documentElement.classList.toggle("bright", light && ["clear", "partly"].includes(kNow));
+  document.documentElement.classList.toggle("greyday", light && kNow === "cloud"); // overcast by day: grey glass, white text // blue daytime sky: white text on slightly deeper glass
   // (no theme-color tag: on phones the page runs under the status bar with a soft blur instead of a solid band)
   const k0 = condition(now);
   const D = daily(place, H);
@@ -124,7 +126,7 @@ function render() {
   const [t1, t2] = tempColors(now.temp);
   $("temp").style.setProperty("--t1", t1); $("temp").style.setProperty("--t2", t2);
   $("locName").textContent = placeName(place) + (same(place, state.user) ? " · You" : "");
-  { const [a, b] = DEV.label || LINES[k0][night(now) ? 1 : 0]; $("cond").innerHTML = `<span>${a}</span><span>${b}</span>`; $("cond").setAttribute("aria-label", LABEL[k0][night(now) ? 1 : 0]); }
+  { const [a, b] = DEV.label || titleFor(k0, night(now), now); $("cond").innerHTML = `<span>${a}</span><span>${b}</span>`; $("cond").setAttribute("aria-label", LABEL[k0][night(now) ? 1 : 0]); }
   const pk = place.lat.toFixed(2) + "," + place.lon.toFixed(2), moved = pk !== lastPlace; lastPlace = pk;
   if (moved) state.day = 0; // a new place starts on today
   $("temp").innerHTML = `${T(now.temp)}<sup>°</sup>`;
@@ -836,7 +838,7 @@ addEventListener("resize", () => { if (DS.open) renderDay(); });
 
 { // developer: pick any title-card label (all day and night pairs)
   const row = $("devLabel"), all = [];
-  for (const k of Object.keys(LINES)) for (const pair of LINES[k]) if (!all.some(p => p[0] === pair[0] && p[1] === pair[1])) all.push(pair);
+  for (const pair of [...Object.values(LINES).flat(), ...Object.values(HEAVY).map(x => x[1])]) if (!all.some(p => p[0] === pair[0] && p[1] === pair[1])) all.push(pair);
   row.innerHTML = `<button data-l="">Auto label</button>` + all.map((p, i) => `<button data-l="${i}">${p[0]} ${p[1]}</button>`).join("");
   const mark = () => { for (const b of row.children) b.classList.toggle("on", b.dataset.l === "" ? !DEV.label : DEV.label === all[+b.dataset.l]); };
   row.addEventListener("click", e => { const b = e.target.closest("[data-l]"); if (!b) return; DEV.label = b.dataset.l === "" ? null : all[+b.dataset.l]; mark(); render(); });

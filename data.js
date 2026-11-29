@@ -138,8 +138,11 @@ export function condition(h) {
 }
 export const LABEL = { clear: ["Sunny", "Clear"], partly: ["Partly Cloudy", "Partly Cloudy"], cloud: ["Overcast", "Overcast"], fog: ["Foggy", "Foggy"], drizzle: ["Drizzle", "Drizzle"], rain: ["Rain", "Rain"], snow: ["Snow", "Snow"] };
 // the title on the main card is always two short lines, so the big number next to it is always the same size
-export const LINES = { clear: [["Sunny", "Clear sky"], ["Clear", "Starry sky"]], partly: [["Partly", "Cloudy"], ["Partly", "Cloudy"]], cloud: [["Overcast", "Grey sky"], ["Overcast", "Dark sky"]],
-  fog: [["Foggy", "Low haze"], ["Foggy", "Low haze"]], drizzle: [["Light", "Drizzle"], ["Light", "Drizzle"]], rain: [["Rainy", "Showers"], ["Rainy", "Showers"]], snow: [["Snowy", "Flurries"], ["Snowy", "Flurries"]] };
+export const LINES = { clear: [["Clear", "Sky"], ["Starry", "Sky"]], partly: [["Partly", "Cloudy"], ["Partly", "Cloudy"]], cloud: [["Grey", "Sky"], ["Dark", "Sky"]],
+  fog: [["Foggy", "Haze"], ["Foggy", "Haze"]], drizzle: [["Light", "Drizzle"], ["Light", "Drizzle"]], rain: [["Light", "Rain"], ["Light", "Rain"]], snow: [["Light", "Snow"], ["Light", "Snow"]] };
+// stronger rain / snow get their own title (mm per hour, water equivalent for snow)
+export const HEAVY = { rain: [4, ["Heavy", "Rain"]], snow: [1, ["Heavy", "Snow"]] };
+export const titleFor = (k, night, h) => HEAVY[k] && h && h.rain >= HEAVY[k][0] ? HEAVY[k][1] : LINES[k][night ? 1 : 0];
 
 export function humidity(h) {
   const a = 17.625, b = 243.04;

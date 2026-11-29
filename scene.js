@@ -244,7 +244,7 @@ export function createScene(canvas) {
       const res = o.res * kWide, pw = Math.ceil(W2 * 1.6 / res), ph = Math.ceil(hh / res);
       const tex = cloudTexture(st.seed * 7 + i * 31, pw, ph, { ...o, sunDir, lit: mixc(lit, P.top, o.haze), shade: mixc(shade, P.top, o.haze) });
       tex.style.width = (pw * 2 * res) + "px"; tex.style.height = (ph * res) + "px"; // same scale both ways = no stretching
-      { const dur = (pw * res) / ((4 + st.wind * 1.6) * o.speed); tex.style.animationDuration = dur.toFixed(1) + "s"; tex.style.animationTimingFunction = `steps(${Math.max(1, Math.round(dur * 30))})`; } /* clouds move in 30 steps a second */
+      { const dur = (pw * res) / ((4 + st.wind * 1.6) * o.speed); tex.style.animationDuration = dur.toFixed(1) + "s"; const fps = Math.max(8, Math.min(30, (pw * res) / dur / 0.6)); tex.style.animationTimingFunction = `steps(${Math.max(1, Math.round(dur * fps))})`; } /* clouds move in 30 steps a second */
       tex.style.animationDelay = (-Math.random() * 300).toFixed(1) + "s";
       tex.style.opacity = "0"; tex.style.transition = "opacity .8s"; host.appendChild(tex); requestAnimationFrame(() => { tex.style.opacity = ""; });
     }, 40 + i * 60));
@@ -417,8 +417,8 @@ export function createScene(canvas) {
   function draw(dt) { drawSky(); drawParts(dt); }
 
   function loop(now) {
+    if (!parts.length || document.hidden || reduce || paused || scrollY > H) { last = now; setTimeout(() => requestAnimationFrame(loop), 250); return; } // nothing moves unless it rains or snows
     requestAnimationFrame(loop);
-    if (!parts.length || document.hidden || reduce || paused || scrollY > H) { last = now; return; } // nothing moves unless it rains or snows
     if (now - last < 15) return; // display rate, capped at 60 fps (120 Hz phones don't need more)
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     drawParts(dt);
