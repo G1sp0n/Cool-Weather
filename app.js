@@ -34,6 +34,17 @@ const clock = (place, t) => { const d = local(place, t); const h = d.getUTCHours
 const placeName = p => p.name || `${Math.abs(p.lat).toFixed(1)}°${p.lat >= 0 ? "N" : "S"}, ${Math.abs(p.lon).toFixed(1)}°${p.lon >= 0 ? "E" : "W"}`;
 // temperature colours: pale on dark glass (night), deeper on white glass (day)
 const isLight = () => document.documentElement.classList.contains("light");
+// Apple-Weather-style scale for the 15-day bars (light mode): blue → cyan → icy → cream → gold, blended smoothly by temperature
+const APPLE = [[-10, [29, 113, 242]], [0, [28, 156, 246]], [7, [25, 195, 251]], [13, [227, 244, 254]], [19, [255, 240, 214]], [27, [255, 176, 74]]];
+function appleAt(c) {
+  if (c <= APPLE[0][0]) return APPLE[0][1];
+  for (let i = 1; i < APPLE.length; i++) if (c <= APPLE[i][0]) { const [t0, a] = APPLE[i - 1], [t1, b] = APPLE[i], k = (c - t0) / (t1 - t0); return a.map((v, j) => Math.round(v + (b[j] - v) * k)); }
+  return APPLE[APPLE.length - 1][1];
+}
+function barGradient(lo, hi) {
+  const stops = [0, 0.25, 0.5, 0.75, 1].map(f => { const [r, g, b] = appleAt(lo + (hi - lo) * f); return `rgb(${r},${g},${b}) ${f * 100}%`; });
+  return `linear-gradient(90deg,${stops.join(",")})`;
+}
 function tempColors(c) {
   if (isLight()) { if (c < 0) return ["#5aa0d8", "#004e98"]; if (c < 10) return ["#5fa9bd", "#1f6fa8"]; if (c < 20) return ["#e2ad5a", "#b9772c"]; return ["#f2a85a", "#cf5f22"]; }
   if (c < 0) return ["#b8dcff", "#5aa8f0"];
@@ -49,20 +60,21 @@ function season(lat) {
 
 // ---------- icons ----------
 function icon(k, night) {
+  // flat, outline-free shapes; colours come from the theme so they read on dark and light glass
   const sun = night
-    ? `<path d="M21 6a9 9 0 1 0 6 13A8 8 0 0 1 21 6z" fill="#cfe3ea" style="stroke:var(--ic-moon)" stroke-width="1.4"/>`
-    : `<circle cx="15" cy="15" r="6.5" fill="#f2c57d"/><g stroke="#e0a64c" stroke-width="2.2" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => { const r = a * Math.PI / 180; return `<line x1="${15 + Math.cos(r) * 9.5}" y1="${15 + Math.sin(r) * 9.5}" x2="${15 + Math.cos(r) * 12.5}" y2="${15 + Math.sin(r) * 12.5}"/>`; }).join("")}</g>`;
-  const cloud = (dx = 0, dy = 0, f = "#fff") => `<path transform="translate(${dx} ${dy})" d="M10 27h15a6 6 0 0 0 .6-12A8 8 0 0 0 10.4 17 5 5 0 0 0 10 27z" fill="${f}" stroke="#75b8c8" stroke-width="1.6" stroke-linejoin="round"/>`;
-  const drops = n => Array.from({ length: n }, (_, i) => `<line x1="${13 + i * 5}" y1="30" x2="${11 + i * 5}" y2="35" style="stroke:var(--ic-drop)" stroke-width="2.2" stroke-linecap="round"/>`).join("");
+    ? `<path d="M21 6a9 9 0 1 0 6 13A8 8 0 0 1 21 6z" style="fill:var(--ic-mn)"/>`
+    : `<circle cx="15" cy="15" r="11" fill="#FFB04A" opacity=".26"/><circle cx="15" cy="15" r="7" fill="#FFB04A"/>`;
+  const cloud = (dx = 0, dy = 0, f = "--ic-cl") => `<path transform="translate(${dx} ${dy})" d="M10 27h15a6 6 0 0 0 .6-12A8 8 0 0 0 10.4 17 5 5 0 0 0 10 27z" style="fill:var(${f})"/>`;
+  const drops = n => Array.from({ length: n }, (_, i) => `<line x1="${13 + i * 5}" y1="30" x2="${11 + i * 5}" y2="35" style="stroke:var(--ic-rn)" stroke-width="2.4" stroke-linecap="round"/>`).join("");
   const body = {
     clear: sun, partly: `<g transform="translate(-3 -4) scale(.85)">${sun}</g>${cloud(2, 2)}`,
-    cloud: cloud(-4, -3, "#eef6f8") + cloud(2, 1), drizzle: cloud(0, -3) + drops(2), rain: cloud(0, -3, "#e6f1f4") + drops(3),
-    snow: cloud(0, -3) + `<g fill="#75b8c8"><circle cx="13" cy="32" r="1.8"/><circle cx="18" cy="34" r="1.8"/><circle cx="23" cy="32" r="1.8"/></g>`,
-    fog: `<g stroke="#75b8c8" stroke-width="2.4" stroke-linecap="round"><line x1="6" y1="14" x2="30" y2="14"/><line x1="9" y1="20" x2="27" y2="20"/><line x1="6" y1="26" x2="30" y2="26"/></g>`
+    cloud: cloud(-4, -3, "--ic-cl2") + cloud(2, 1), drizzle: cloud(0, -3) + drops(2), rain: cloud(0, -3, "--ic-cl2") + drops(3),
+    snow: cloud(0, -3) + `<g style="fill:var(--ic-rn)"><circle cx="13" cy="32" r="1.9"/><circle cx="18" cy="34.5" r="1.9"/><circle cx="23" cy="32" r="1.9"/></g>`,
+    fog: `<g style="stroke:var(--ic-cl2)" stroke-width="2.6" stroke-linecap="round"><line x1="6" y1="14" x2="30" y2="14"/><line x1="9" y1="20" x2="27" y2="20"/><line x1="6" y1="26" x2="30" y2="26"/></g>`
   }[k];
   return `<svg viewBox="0 0 36 38" aria-hidden="true">${body}</svg>`;
 }
-const sunIcon = up => `<svg viewBox="0 0 36 38" aria-hidden="true"><path d="M6 26h24" style="stroke:var(--ic-line)" stroke-width="2" stroke-linecap="round"/><path d="M11 26a7 7 0 0 1 14 0" fill="#f2c57d"/><path d="M18 ${up ? "15l-3 3M18 15l3 3M18 15v-6" : "9l-3-3M18 9l3-3M18 9v6"}" stroke="#d39a3e" stroke-width="2" stroke-linecap="round" fill="none"/></svg>`;
+const sunIcon = up => `<svg viewBox="0 0 36 38" aria-hidden="true"><path d="M6 26h24" style="stroke:var(--ic-line)" stroke-width="2" stroke-linecap="round"/><path d="M11 26a7 7 0 0 1 14 0" fill="#FFB04A"/><path d="M18 ${up ? "15l-3 3M18 15l3 3M18 15v-6" : "9l-3-3M18 9l3-3M18 9v6"}" stroke="${up ? "#FFB04A" : "#1C9CF6"}" stroke-width="2" stroke-linecap="round" fill="none"/></svg>`;
 
 // ---------- data loading ----------
 async function load() {
@@ -88,7 +100,7 @@ function render() {
   // light mode while the sun is up at the chosen place, dark mode after sunset
   const light = sunAltitude(new Date(nowT), place.lat, place.lon) > -0.8;
   document.documentElement.classList.toggle("light", light);
-  document.querySelector("meta[name=theme-color]").setAttribute("content", light ? "#b9cbd4" : "#1b2330");
+  // (no theme-color tag: on phones the page runs under the status bar with a soft blur instead of a solid band)
   const k0 = condition(now);
   const D = daily(place, H);
 
@@ -123,6 +135,7 @@ function render() {
     <span class="label">${isRise ? "Sunrise" : "Sunset"}</span><div class="v">${nextSun ? clock(place, nextSun).replace(/ (AM|PM)/, "<small>$1</small>") : "--"}</div>
       <div class="s">${dayLen ? `${Math.floor(dayLen)}h ${Math.round(dayLen % 1 * 60)}m of daylight. ${isRise ? "Sunset" : "Sunrise"} ${clock(place, isRise ? today.set : suns[1].rise)}.` : "Polar day or night."}</div>`.split("|||");
   $("miniRain").innerHTML = mRain; $("miniSun").innerHTML = mSun;
+  requestAnimationFrame(() => { typeof fitTemp === "function" && fitTemp(); });
 
   // 15 days
   const gMin = Math.min(...D.map(d => d.lo10)), gMax = Math.max(...D.map(d => d.hi90));
@@ -132,14 +145,15 @@ function render() {
   $("days").innerHTML = D.map((d, i) => {
     const [c1] = tempColors(d.lo), [, c2] = tempColors(d.hi);
 
-    return `<button class="day" aria-pressed="false" aria-label="Show hours for ${i === 0 ? "today" : full.format(new Date(d.date))}">
+    return `<button class="day" aria-pressed="false" aria-label="Open ${i === 0 ? "today" : full.format(new Date(d.date))}">
       <span class="d">${i === 0 ? "Today" : wd.format(new Date(d.date))}</span>${icon(d.cond, false)}
       <span class="pp">${d.pop >= 15 ? d.pop + "%" : ""}</span><span class="lo">${T(d.lo)}°</span>
-      <span class="range"><span class="sp" style="left:${pos(d.lo10)};right:calc(100% - ${pos(d.hi90)})"></span><span class="co" style="left:${pos(d.lo)};right:calc(100% - ${pos(d.hi)});background:linear-gradient(90deg,${c1},${c2})"></span>${i === 0 ? `<span class="dot" style="left:${pos(clamp(now.temp, d.lo, d.hi))}"></span>` : ""}</span>
+      <span class="range"><span class="sp" style="left:${pos(d.lo10)};right:calc(100% - ${pos(d.hi90)})"></span><span class="co" style="left:${pos(d.lo)};right:calc(100% - ${pos(d.hi)});background:${barGradient(d.lo, d.hi)}"></span>${i === 0 ? `<span class="dot" style="left:${pos(clamp(now.temp, d.lo, d.hi))}"></span>` : ""}</span>
       <span class="hi">${T(d.hi)}°</span>
     </button>`;
   }).join("");
-  document.querySelectorAll(".day").forEach((b, i) => b.onclick = () => selectDay(state.day === i ? 0 : i));
+  document.querySelectorAll(".day").forEach((b, i) => b.onclick = () => openDay(i)); // the day page replaces switching the timeline
+  if (window.dsOpen) renderDay(); // keep an open day page in sync after refreshes / unit changes
   renderHours(); // after the day list exists, so the selected day is highlighted
 
   $("srcBtn").textContent = state.note;
@@ -177,7 +191,6 @@ function renderHours() {
   if (state.day >= D.length) state.day = 0;
   const di = state.day, night = h => sunAltitude(new Date(h.t), place.lat, place.lon) < -0.8;
   document.querySelectorAll("#hrSeg button").forEach(b => { const on = b.dataset.m === mode; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
-  document.querySelectorAll(".day").forEach((b, i) => { b.classList.toggle("sel", i === di); b.setAttribute("aria-pressed", i === di); });
   const R = di === 0 ? H.slice(0, 24) : H.filter(h => dayKey(place, h.t) === D[di].key);
   const items = [], start = R[0].t, end = R[R.length - 1].t + 36e5;
   const lbl = (h, i) => `<span class="h">${i === 0 && di === 0 ? "Now" : hourLbl(place, h.t)}</span>`;
@@ -245,7 +258,7 @@ function eeHome() {
   eeAtHome = true; clearTimeout(eeTimer);
   eeTimer = setTimeout(() => { eeAtHome = false; eeArmed = false; $("earthBtn").classList.remove("armed"); }, 7000); // then it starts turning again
 }
-const mini = lazyGlobe(() => createEarth($("miniEarth"), { mini: true, dotSize: 0.022, isActive: () => !isOpen(), autoSpin: () => !eeAtHome, spinSpeed: 3, dof: document.querySelector("#earthBtn .dof") }));
+const mini = lazyGlobe(() => createEarth($("miniEarth"), { mini: true, dotSize: 0.022, isActive: () => !isOpen() && !window.dsOpen, autoSpin: () => !eeAtHome, spinSpeed: 3, dof: document.querySelector("#earthBtn .dof") }));
 const labels = $("labels");
 const ALL = [...CITIES.map(c => ({ ...c, tier: 0 })), ...WORLD];
 labels.innerHTML = ALL.map((c, i) => `<button data-i="${i}" class="t${c.tier}">${c.name}</button>`).join("");
@@ -329,7 +342,7 @@ $("pcGo").onclick = () => {
 };
 function openPicker() {
   loadEarth();
-  scene.pause(true); // the page behind is frozen under the blur, so only the Earth is drawing
+  scene.pause(true, true); // the page behind is frozen under the blur, so only the Earth is drawing
   touched = false; picker.classList.add("on"); picker.setAttribute("aria-hidden", "false");
   big.setUser(state.user.lat, state.user.lon); setSel(same(state.place, state.user) ? null : state.place);
   big.resetZoom(); big.flyTo(state.place.lat, state.place.lon, 0);
@@ -415,12 +428,6 @@ $("chips").onclick = e => {
   q.addEventListener("focus", () => { if (!chips.classList.contains("searching")) { stagger(true); chips.classList.add("searching"); q.tabIndex = 0; } if (items.length) box.classList.add("on"); });
 })();
 
-// film grain texture
-(() => {
-  const c = document.createElement("canvas"); c.width = c.height = 160; const x = c.getContext("2d"), d = x.createImageData(160, 160);
-  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
-  x.putImageData(d, 0, 0); $("grain").style.backgroundImage = `url(${c.toDataURL()})`;
-})();
 
 // performance guard: if frames get slow with refraction on, fall back to frosted glass
 (() => {
@@ -452,3 +459,244 @@ setTimeout(() => (window.requestIdleCallback || setTimeout)(() => loadEarth()), 
 document.querySelectorAll(".rise").forEach(el => el.addEventListener("animationend", () => el.classList.remove("rise"), { once: true }));
 
 
+
+// big temperature fills the full height of the weather name beside it (both lines), capped so the name keeps room
+function fitTemp() {
+  const t = $("temp"), c = $("cond"), row = t.closest(".head-top");
+  if (!t || !c || !row) return;
+  for (let k = 0; k < 2; k++) { // twice: the name may re-wrap once the number changes width
+    const h = c.getBoundingClientRect().height;
+    let size = h / 1.12;                                    // the number's box is ~1.12em tall (line + padding)
+    t.style.fontSize = size.toFixed(1) + "px";
+    const maxW = row.clientWidth * 0.5;                     // never more than half the row
+    const w = t.getBoundingClientRect().width;
+    if (w > maxW) t.style.fontSize = (size * maxW / w).toFixed(1) + "px";
+  }
+}
+document.fonts && document.fonts.ready.then(fitTemp);
+addEventListener("resize", () => requestAnimationFrame(fitTemp));
+
+
+// ===================== day page (bottom sheet) =====================
+// Opens from the 15-day list. Day strip on top (tap or swipe the header to change day), a Temp / Rain / Wind chart
+// you can scrub with a finger, and four key numbers. No prose: only what's useful.
+const DS = { day: 0, mode: store.get("gw_ds", "temp"), open: false, scrub: null };
+const rgb = a => `rgb(${a[0]},${a[1]},${a[2]})`;
+const rainAmt = mm => state.unit === "C" ? (mm < 0.05 ? "0" : mm.toFixed(1)) : (mm / 25.4 < 0.005 ? "0" : (mm / 25.4).toFixed(2));
+const rainU = () => state.unit === "C" ? "mm" : "in";
+const smoothPath = pts => { // gentle curve through points
+  if (pts.length < 2) return "";
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], mx = (x0 + x1) / 2;
+    d += ` C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+  }
+  return d;
+};
+function dsHours() {
+  const place = state.place, H = state.fc.hourly, D = daily(place, H), d = D[DS.day];
+  return { place, D, d, R: H.filter(h => dayKey(place, h.t) === d.key) };
+}
+function openDay(i) {
+  DS.day = i; DS.open = true; window.dsOpen = true; DS.scrub = null; scene.pause(true); // clouds freeze in place behind the blur (nothing redraws, so the heavy blur stays cheap)
+  const sh = $("dsheet"); sh.classList.add("on"); sh.setAttribute("aria-hidden", "false");
+  document.documentElement.style.overflow = "hidden";
+  renderDay(true);
+}
+function closeDay() {
+  DS.open = false; window.dsOpen = false; if (!isOpen()) scene.pause(false); const sh = $("dsheet"); sh.classList.remove("on"); sh.setAttribute("aria-hidden", "true");
+  $("dsPanel").style.transform = ""; document.documentElement.style.overflow = "";
+}
+function renderDay(scrollStrip) {
+  if (!state.fc) return;
+  const { place, D, d, R } = dsHours();
+  // strip
+  $("dsStrip").innerHTML = D.map((x, i) => `<button role="tab" class="${i === DS.day ? "on" : ""}" aria-selected="${i === DS.day}" data-i="${i}"><span>${i === 0 ? "Today" : wdShort.format(new Date(x.date))}</span><b>${new Date(x.date).getUTCDate()}</b></button>`).join("");
+  if (scrollStrip) { const b = $("dsStrip").children[DS.day]; b && b.scrollIntoView({ inline: "center", block: "nearest" }); }
+  // head
+  $("dsIc").innerHTML = icon(d.cond, false);
+  $("dsTitle").textContent = DS.day === 0 ? "Today" : fullDate.format(new Date(d.date));
+  $("dsCond").textContent = LABEL[d.cond][0] + (d.pop ? ` · ${d.pop}% rain` : "");
+  $("dsHL").innerHTML = `${T(d.hi)}°<small>${T(d.lo)}°</small>`;
+  document.querySelectorAll("#dsSeg button").forEach(b => { const on = b.dataset.m === DS.mode; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+  drawDayChart(R, place);
+  // key numbers
+  const sum = k => R.reduce((s, h) => s + h[k], 0), at = h => hourLbl(place, h.t);
+  let stats;
+  if (DS.mode === "temp") {
+    const hiH = R.reduce((a, b) => b.temp > a.temp ? b : a), loH = R.reduce((a, b) => b.temp < a.temp ? b : a);
+    const unc = Math.round(Math.max(...R.map(h => h.temp90 - h.temp10)) / 2 * (state.unit === "C" ? 1 : 1.8));
+    stats = [["High", `${T(hiH.temp)}°`, at(hiH)], ["Low", `${T(loH.temp)}°`, at(loH)], ["Range", `${T(d.lo10)}–${T(d.hi90)}°`, "outer"], ["Certainty", `±${unc}°`, DS.day >= 10 ? "long range" : "spread"]];
+  } else if (DS.mode === "rain") {
+    const pk = R.reduce((a, b) => chanceOf(b) > chanceOf(a) ? b : a), wet = R.filter(h => chanceOf(h) >= 30).length;
+    stats = [["Total", `${rainAmt(sum("rain"))}<small>${rainU()}</small>`, "most likely"], ["Wetter case", `${rainAmt(sum("rain90"))}<small>${rainU()}</small>`, "1 in 10"],
+      ["Peak chance", `${chanceOf(pk)}%`, chanceOf(pk) ? at(pk) : "—"], ["Wet hours", `${wet}`, "≥30% chance"]];
+  } else {
+    const mx = R.reduce((a, b) => b.wind > a.wind ? b : a), mn = R.reduce((a, b) => b.wind < a.wind ? b : a);
+    const vx = R.reduce((s, h) => s + Math.sin(h.dir * Math.PI / 180) * h.wind, 0), vy = R.reduce((s, h) => s + Math.cos(h.dir * Math.PI / 180) * h.wind, 0);
+    const prev = compass((Math.atan2(vx, vy) * 180 / Math.PI + 360) % 360), [u] = [windFmt(0)[1]];
+    stats = [["Strongest", `${windFmt(mx.wind)[0]}<small>${u}</small>`, at(mx)], ["Average", `${windFmt(sum("wind") / R.length)[0]}<small>${u}</small>`, "over the day"],
+      ["Mostly from", prev, "prevailing"], ["Calmest", `${windFmt(mn.wind)[0]}<small>${u}</small>`, at(mn)]];
+  }
+  $("dsStats").innerHTML = stats.map(([l, v, s]) => `<div><span>${l}</span><b>${v}</b><i>${s}</i></div>`).join("");
+  readOut(R, place, DS.scrub);
+  renderMore(R, place);
+}
+// ---------- UV + air quality ----------
+// WeatherNext 3 has no UV or air-quality fields, so UV is worked out from sun height + cloud cover,
+// and air quality (plus a real UV forecast when available) comes from Open-Meteo's free air-quality service.
+const AIR = new Map();
+function airFor(place) {
+  const k = place.lat.toFixed(2) + "," + place.lon.toFixed(2);
+  if (AIR.has(k)) return AIR.get(k);
+  const rec = { data: undefined };
+  rec.p = (async () => {
+    try {
+      const ctl = new AbortController(); setTimeout(() => ctl.abort(), 9000);
+      const direct = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&hourly=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,uv_index&timeformat=unixtime&forecast_days=7`;
+      const via = state.api ? `${state.api.replace(/\/$/, "")}/air?lat=${place.lat}&lon=${place.lon}` : null; // your server passes it through (works even where the page may not call outside sites)
+      let r = null;
+      if (via) { try { r = await fetch(via, { signal: ctl.signal }); } catch { r = null; } }
+      if (!r || !r.ok) r = await fetch(direct, { signal: ctl.signal });
+      if (!r.ok) throw new Error(r.status);
+      const h = (await r.json()).hourly, m = new Map();
+      h.time.forEach((t, i) => m.set(t * 1000, { aqi: h.us_aqi[i], pm25: h.pm2_5[i], pm10: h.pm10[i], o3: h.ozone[i], no2: h.nitrogen_dioxide[i], uv: h.uv_index[i] }));
+      rec.data = m;
+    } catch { rec.data = null; }
+    return rec.data;
+  })();
+  AIR.set(k, rec); return rec;
+}
+const uvEst = (h, place) => {
+  const mu = Math.sin(sunAltitude(new Date(h.t), place.lat, place.lon) * Math.PI / 180);
+  if (mu <= 0) return 0;
+  const c = h.cloud == null ? 0.3 : h.cloud;
+  return 12.5 * Math.pow(mu, 2.42) * (1 - 0.7 * Math.pow(c, 3));
+};
+const UVL = [[3, "Low", "#4CD07D"], [6, "Moderate", "#FFB04A"], [8, "High", "#FF8A3D"], [11, "Very high", "#FF5A5F"], [99, "Extreme", "#A66BFF"]];
+const AQL = [[51, "Good", "#4CD07D"], [101, "Moderate", "#FFB04A"], [151, "Sensitive groups", "#FF8A3D"], [201, "Unhealthy", "#FF5A5F"], [301, "Very unhealthy", "#A66BFF"], [1e9, "Hazardous", "#B5446E"]];
+const lvl = (L, v) => L.find(x => v < x[0]);
+const meter = (L, pos) => `<div class="mtr" style="background:linear-gradient(90deg,${L.map((x, i) => `${x[2]} ${(i / (L.length - 1) * 100).toFixed(0)}%`).join(",")})"><i style="left:${(Math.max(0, Math.min(1, pos)) * 100).toFixed(1)}%"></i></div>`;
+const spark = (vals, mx, L) => `<div class="spk" aria-hidden="true">${vals.map(v => v == null ? `<s style="height:2px;background:var(--soft-2)"></s>` : `<s style="height:${Math.max(6, Math.min(1, v / mx) * 100).toFixed(0)}%;background:${lvl(L, v)[2]}"></s>`).join("")}</div>`;
+function renderMore(R, place) {
+  const rec = airFor(place), A = rec.data;
+  if (A === undefined) rec.p.then(() => { if (DS.open && state.place === place) renderMore(dsHours().R, place); });
+  const at = h => hourLbl(place, h.t);
+  // UV
+  const real = A && R.every(h => A.get(h.t) && A.get(h.t).uv != null);
+  const uv = R.map(h => real ? A.get(h.t).uv : uvEst(h, place));
+  const pk = uv.reduce((a, v, i) => v > uv[a] ? i : a, 0), uvMax = Math.round(uv[pk]), uvl = lvl(UVL, uvMax);
+  const strong = R.filter((h, i) => uv[i] >= 3);
+  const uvSub = uvMax < 1 ? "No sun to worry about" : strong.length ? `Cover up ${at(strong[0])}–${at({ t: strong[strong.length - 1].t + 36e5 })}` : `Peak ${at(R[pk])}`;
+  const uvCard = `<div><div class="lb">UV index${real ? "" : "<em>est.</em>"}</div><div class="big"><b>${uvMax}</b><span>${uvl[1]}</span></div>${meter(UVL, uvMax / 11)}${spark(uv, 11, UVL)}<div class="sub">${uvSub}</div></div>`;
+  // air quality
+  let aqCard;
+  const aq = A ? R.map(h => { const x = A.get(h.t); return x && x.aqi != null ? x : null; }) : [];
+  if (A && aq.some(Boolean)) {
+    const vals = aq.map(x => x && x.aqi), ok = R.map((h, i) => [h, vals[i]]).filter(x => x[1] != null);
+    const top = ok.reduce((a, b) => b[1] > a[1] ? b : a), best = ok.reduce((a, b) => b[1] < a[1] ? b : a);
+    const s = aq.filter(Boolean), avg = k => s.reduce((t, x) => t + (x[k] || 0), 0) / s.length;
+    const main = [["PM2.5", avg("pm25") / 35], ["PM10", avg("pm10") / 150], ["Ozone", avg("o3") / 137], ["NO₂", avg("no2") / 188]].reduce((a, b) => b[1] > a[1] ? b : a)[0];
+    const v = Math.round(top[1]), al = lvl(AQL, v), seg = [0, 50, 100, 150, 200, 300], j = seg.findIndex(x => v <= x);
+    const pos = j <= 0 ? 0 : j < 0 ? 1 : ((j - 1) + (v - seg[j - 1]) / (seg[j] - seg[j - 1])) / (seg.length - 1);
+    aqCard = `<div><div class="lb">Air quality<em>US AQI</em></div><div class="big"><b>${v}</b><span>${al[1]}</span></div>${meter(AQL.slice(0, 5), v > 300 ? 1 : pos)}${spark(vals, Math.max(100, v), AQL)}<div class="sub">Mostly ${main} · cleanest ${at(best[0])}</div></div>`;
+  } else {
+    const why = A === undefined ? "Loading…" : A === null ? "Couldn't reach air data" : "Air forecast only covers about 4 days";
+    aqCard = `<div><div class="lb">Air quality<em>US AQI</em></div><div class="big"><b>—</b><span>${A === undefined ? "" : "No forecast"}</span></div>${meter(AQL.slice(0, 5), 0).replace(/<i[^>]*><\/i>/, "")}${spark(R.map(() => null), 1, AQL)}<div class="sub">${why}</div></div>`;
+  }
+  $("dsMore").innerHTML = uvCard + aqCard;
+}
+const wdShort = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+function readOut(R, place, i) {
+  const h = i == null ? null : R[i];
+  if (!h) { $("dsRead").innerHTML = "Drag across the chart"; return; }
+  const t = `<b>${hourLbl(place, h.t)}</b> · `;
+  $("dsRead").innerHTML = DS.mode === "temp" ? `${t}${T(h.temp)}° <span style="opacity:.7">(${T(h.temp10)}–${T(h.temp90)}°)</span>`
+    : DS.mode === "rain" ? `${t}${chanceOf(h)}% · ${rainAmt(h.rain)} ${rainU()}`
+    : `${t}${windFmt(h.wind).join(" ")} from ${compass(h.dir)}`;
+}
+function drawDayChart(R, place) {
+  const box = $("dsChart"), W = Math.max(280, box.clientWidth), Hh = box.clientHeight || 230;
+  const L = 34, Rr = 10, Tp = DS.mode === "rain" ? 14 : 36, B = 22, cw = W - L - Rr, ch = Hh - Tp - B, n = R.length;
+  const xOf = i => L + (n <= 1 ? cw / 2 : i / (n - 1) * cw);
+  let grid = "", body = "", top = "", yOf, ticks;
+  const xl = R.map((h, i) => [h, i]).filter(([h]) => local(place, h.t).getUTCHours() % 6 === 0).map(([h, i]) => `<text x="${xOf(i)}" y="${Hh - 6}" text-anchor="middle">${hourLbl(place, h.t)}</text>`).join("");
+  if (DS.mode === "temp") {
+    const lo = Math.min(...R.map(h => h.temp10)), hi = Math.max(...R.map(h => h.temp90)), pad = Math.max(1, (hi - lo) * 0.12);
+    const y0 = lo - pad, y1 = hi + pad; yOf = v => Tp + (1 - (v - y0) / (y1 - y0)) * ch;
+    ticks = [0, 0.5, 1].map(f => y0 + pad + (y1 - y0 - 2 * pad) * f);
+    const band = smoothPath(R.map((h, i) => [xOf(i), yOf(h.temp90)])) + " L" + smoothPath(R.map((h, i) => [xOf(i), yOf(h.temp10)]).reverse()).slice(1) + " Z";
+    const line = smoothPath(R.map((h, i) => [xOf(i), yOf(h.temp)]));
+    const gs = [0, 0.25, 0.5, 0.75, 1].map(f => `<stop offset="${f}" stop-color="${rgb(appleAt(y1 - (y1 - y0) * f))}"/>`).join("");
+    body = `<defs><linearGradient id="dsg" gradientUnits="userSpaceOnUse" x1="0" y1="${Tp}" x2="0" y2="${Tp + ch}">${gs}</linearGradient></defs>
+      <path d="${band}" fill="url(#dsg)" opacity=".22"/><path d="${line}" fill="none" stroke="url(#dsg)" stroke-width="3.2" stroke-linecap="round"/>`;
+    const hiI = R.reduce((a, h, i) => h.temp > R[a].temp ? i : a, 0), loI = R.reduce((a, h, i) => h.temp < R[a].temp ? i : a, 0);
+    for (const [i, lab, dy] of [[hiI, "H", -10], [loI, "L", 18]]) body += `<circle cx="${xOf(i)}" cy="${yOf(R[i].temp)}" r="4" fill="${rgb(appleAt(R[i].temp))}" stroke="var(--fg)" stroke-width="1.5"/><text x="${xOf(i)}" y="${yOf(R[i].temp) + dy}" text-anchor="middle" style="fill:var(--fg);font-weight:800">${lab} ${T(R[i].temp)}°</text>`;
+    R.forEach((h, i) => { if (local(place, h.t).getUTCHours() % 3 === 0) top += icon(condition(h), sunAltitude(new Date(h.t), place.lat, place.lon) < -0.8).replace("<svg ", `<svg x="${xOf(i) - 11}" y="2" width="22" height="23" `); });
+    grid = ticks.map(v => `<line class="gl" x1="${L}" x2="${W - Rr}" y1="${yOf(v)}" y2="${yOf(v)}"/><text x="${L - 6}" y="${yOf(v) + 4}" text-anchor="end">${T(v)}°</text>`).join("");
+  } else if (DS.mode === "rain") {
+    yOf = v => Tp + (1 - v / 100) * ch; ticks = [0, 50, 100];
+    const bw = Math.max(3, cw / n * 0.62), mx = Math.max(0.5, ...R.map(h => h.rain90));
+    R.forEach((h, i) => {
+      const c = chanceOf(h), x = xOf(i) - bw / 2;
+      body += `<rect x="${x}" y="${yOf(100)}" width="${bw}" height="${ch}" rx="${bw / 2}" style="fill:var(--soft)"/>`;
+      if (c) body += `<rect x="${x}" y="${yOf(c)}" width="${bw}" height="${ch - (yOf(c) - Tp)}" rx="${bw / 2}" style="fill:var(--rain)" opacity="${(0.45 + 0.55 * Math.min(1, h.rain / mx)).toFixed(2)}"/>`;
+    });
+    grid = ticks.map(v => `<line class="gl" x1="${L}" x2="${W - Rr}" y1="${yOf(v)}" y2="${yOf(v)}"/><text x="${L - 6}" y="${yOf(v) + 4}" text-anchor="end">${v}%</text>`).join("");
+  } else {
+    const mxw = Math.max(...R.map(h => h.wind)) * 1.25 + 0.5; yOf = v => Tp + (1 - v / mxw) * ch;
+    ticks = [0, mxw / 2.5, mxw / 1.25];
+    const pts = R.map((h, i) => [xOf(i), yOf(h.wind)]), line = smoothPath(pts);
+    body = `<defs><linearGradient id="dsw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${rgb(APPLE[2][1])}" stop-opacity=".35"/><stop offset="1" stop-color="${rgb(APPLE[2][1])}" stop-opacity="0"/></linearGradient></defs>
+      <path d="${line} L${xOf(n - 1)},${Tp + ch} L${xOf(0)},${Tp + ch} Z" fill="url(#dsw)"/><path d="${line}" fill="none" stroke="${rgb(APPLE[1][1])}" stroke-width="3" stroke-linecap="round"/>`;
+    R.forEach((h, i) => { if (local(place, h.t).getUTCHours() % 3 === 0) top += `<g transform="translate(${xOf(i)} 16) rotate(${(h.dir + 180) % 360})"><path d="M0 -8v15M-5 2l5 5 5-5" stroke="var(--fg-2)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`; });
+    grid = ticks.map(v => `<line class="gl" x1="${L}" x2="${W - Rr}" y1="${yOf(v)}" y2="${yOf(v)}"/><text x="${L - 6}" y="${yOf(v) + 4}" text-anchor="end">${windFmt(v)[0]}</text>`).join("");
+  }
+  // a vertical line for every hour = exactly the spots the pointer snaps to; a touch stronger every 6 h
+  grid = R.map((h, i) => { const hr = local(place, h.t).getUTCHours(); return `<line class="gl" x1="${xOf(i)}" x2="${xOf(i)}" y1="${Tp}" y2="${Tp + ch}" opacity="${hr % 6 ? .35 : .9}"/>`; }).join("") + grid;
+  // "now" marker on today
+  let now = "";
+  if (DS.day === 0) { const i = R.findIndex(h => h.t > Date.now()) - 1; if (i >= 0) now = `<line x1="${xOf(i)}" x2="${xOf(i)}" y1="${Tp}" y2="${Tp + ch}" stroke="var(--fg-3)" stroke-dasharray="2 3"/>`; }
+  let cur = "";
+  if (DS.scrub != null && R[DS.scrub]) {
+    const h = R[DS.scrub], x = xOf(DS.scrub), v = DS.mode === "temp" ? h.temp : DS.mode === "rain" ? chanceOf(h) : h.wind;
+    cur = `<line x1="${x}" x2="${x}" y1="${Tp - 4}" y2="${Tp + ch}" stroke="var(--fg)" stroke-width="1.5" opacity=".55"/><circle cx="${x}" cy="${yOf(v)}" r="5.5" style="fill:var(--fg)"/><circle cx="${x}" cy="${yOf(v)}" r="3" fill="${DS.mode === "temp" ? rgb(appleAt(h.temp)) : DS.mode === "rain" ? "var(--rain)" : rgb(APPLE[1][1])}"/>`;
+  }
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}" role="img" aria-label="${DS.mode} chart">${grid}${body}${now}${top}${xl}${cur}</svg>`;
+  box._geo = { L, cw, n };
+}
+// interactions
+
+$("dsBack").onclick = closeDay; $("dsX").onclick = closeDay;
+addEventListener("keydown", e => {
+  if (!DS.open) return;
+  if (e.key === "Escape") closeDay();
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const D = daily(state.place, state.fc.hourly); const n = DS.day + (e.key === "ArrowRight" ? 1 : -1); if (n >= 0 && n < D.length) { DS.day = n; DS.scrub = null; renderDay(true); } }
+});
+$("dsStrip").onclick = e => { const b = e.target.closest("button"); if (b) { DS.day = +b.dataset.i; DS.scrub = null; renderDay(true); } };
+$("dsSeg").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.m !== DS.mode) { DS.mode = b.dataset.m; store.set("gw_ds", DS.mode); DS.scrub = null; renderDay(); } };
+{ // scrub the chart
+  const box = $("dsChart");
+  const pick = e => { const g = box._geo; if (!g) return; const r = box.getBoundingClientRect(), x = (e.clientX - r.left) * ((box.querySelector("svg")?.viewBox.baseVal.width || r.width) / r.width);
+    const i = Math.round((x - g.L) / g.cw * (g.n - 1)); const j = Math.max(0, Math.min(g.n - 1, i)); if (j !== DS.scrub) { DS.scrub = j; const { R, place } = dsHours(); drawDayChart(R, place); readOut(R, place, j); } };
+  box.addEventListener("pointerdown", e => { box.setPointerCapture(e.pointerId); pick(e); });
+  box.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "mouse") pick(e); });
+  box.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { DS.scrub = null; const { R, place } = dsHours(); drawDayChart(R, place); readOut(R, place, null); } });
+}
+{ // swipe the header left/right to change day; drag the handle/header down to close
+  const panel = $("dsPanel"); let sx = 0, sy = 0, act = null;
+  const start = e => { sx = e.clientX; sy = e.clientY; act = "?"; };
+  const move = e => {
+    if (!act) return; const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (act === "?" && Math.hypot(dx, dy) > 8) act = Math.abs(dy) > Math.abs(dx) && dy > 0 ? "down" : Math.abs(dx) > Math.abs(dy) ? "side" : null;
+    if (act === "down") { panel.classList.add("drag"); panel.style.transform = `translate(-50%,${Math.max(0, dy)}px)`; }
+  };
+  const end = e => {
+    if (!act) return; const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (act === "down") { panel.classList.remove("drag"); panel.style.transform = ""; if (dy > 110) closeDay(); }
+    if (act === "side" && Math.abs(dx) > 60) { const D = daily(state.place, state.fc.hourly), n = DS.day + (dx < 0 ? 1 : -1); if (n >= 0 && n < D.length) { DS.day = n; DS.scrub = null; renderDay(true); } }
+    act = null;
+  };
+  for (const el of [$("dsGrab"), $("dsHead")]) { el.addEventListener("pointerdown", e => { el.setPointerCapture(e.pointerId); start(e); }); el.addEventListener("pointermove", move); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end); }
+}
+addEventListener("resize", () => { if (DS.open) renderDay(); });

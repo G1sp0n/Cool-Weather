@@ -192,10 +192,15 @@ export function createScene(canvas) {
   const styleEl = document.createElement("style");
   styleEl.textContent = `.sky-clouds{position:absolute;left:0;top:0;width:100%;overflow:hidden;pointer-events:none;z-index:0;
     -webkit-mask:linear-gradient(180deg,#000 72%,transparent);mask:linear-gradient(180deg,#000 72%,transparent)}
-    .sky-clouds canvas{position:absolute;left:0;top:0;height:100%;will-change:transform;animation:skydrift linear infinite}
+    .sky-clouds canvas{position:absolute;left:0;top:0;will-change:transform;animation:skydrift linear infinite}
+    .sky-clouds.paused canvas{animation-play-state:paused}
     @keyframes skydrift{to{transform:translate3d(-50%,0,0)}}
     @media(prefers-reduced-motion:reduce){.sky-clouds canvas{animation:none}}`;
   document.head.appendChild(styleEl);
+  // the drift only runs while the sky is on screen (and nothing covers it), so scrolling the rest of the page is free
+  let skyVisible = true;
+  const applyPlay = () => host.classList.toggle("paused", !skyVisible || paused);
+  new IntersectionObserver(es => { skyVisible = es[0].isIntersecting; applyPlay(); }).observe(host);
 
   let cloudGen = 0;
   function buildClouds() {
@@ -212,7 +217,7 @@ export function createScene(canvas) {
     const grey = cl01((k - 0.7) / 0.25); // overcast turns everything greyer
     const lit = mixc(mixc(litNight, litDay, day), [214, 218, 224], grey * 0.6).map(v => v * (0.55 + 0.45 * Math.max(dayL, night)));
     const shade = mixc(mixc(shadeNight, shadeDay, day), [120, 128, 140], grey * 0.7);
-    const W2 = Math.min(Math.max(W, 360), 1000);
+    const W2 = Math.max(W, 360), kWide = Math.max(1, W2 / 1000); // wide screens: coarser texture pixels (same cost), never stretched
     const nightA = 1 - night * 0.35;
     const layers = [ // far → near; each is a band of the sky. Higher = smaller, flatter, hazier, slower (perspective)
       { scale: 9, squash: 1.9, top: 0.0, bottom: 0.36, cov: 0.22 + k * 0.5, absorb: 0.9, alpha: 0.85 * nightA, speed: 0.35, haze: 0.22, res: 3 },
@@ -222,18 +227,18 @@ export function createScene(canvas) {
     const gen = ++cloudGen; // a newer weather update cancels layers still being built
     layers.forEach((o, i) => setTimeout(() => { // one layer per task, so building never freezes the page
       if (gen !== cloudGen) return;
-      const pw = Math.ceil(W2 * 1.6 / o.res), ph = Math.ceil(hh / o.res);
+      const res = o.res * kWide, pw = Math.ceil(W2 * 1.6 / res), ph = Math.ceil(hh / res);
       const tex = cloudTexture(st.seed * 7 + i * 31, pw, ph, { ...o, sunDir, lit: mixc(lit, P.top, o.haze), shade: mixc(shade, P.top, o.haze) });
-      tex.style.width = (pw * 2 * o.res * Math.max(1, W / W2)) + "px";
-      tex.style.animationDuration = ((pw * o.res) / ((4 + st.wind * 1.6) * o.speed)).toFixed(1) + "s";
+      tex.style.width = (pw * 2 * res) + "px"; tex.style.height = (ph * res) + "px"; // same scale both ways = no stretching
+      { const dur = (pw * res) / ((4 + st.wind * 1.6) * o.speed); tex.style.animationDuration = dur.toFixed(1) + "s"; tex.style.animationTimingFunction = `steps(${Math.max(1, Math.round(dur * 30))})`; } /* clouds move in 30 steps a second */
       tex.style.animationDelay = (-Math.random() * 300).toFixed(1) + "s";
       tex.style.opacity = "0"; tex.style.transition = "opacity .8s"; host.appendChild(tex); requestAnimationFrame(() => { tex.style.opacity = ""; });
     }, 40 + i * 60));
     // glow from the light source over the clouds (screen blend: lifts the clouds near it, barely touches empty sky)
     const glowEl = document.createElement("div"), lx = (lightX * 100).toFixed(1), ly = (lightY * H / hh * 100).toFixed(1);
     const gc = night > 0.5 ? [190, 205, 240] : mixc([255, 246, 228], [255, 196, 130], P.warm);
-    const ga = (night > 0.5 ? 0.35 : 0.7) * (1 - P.oc * 0.7) * (st.alt > -5 || night > 0.5 ? 1 : 0.2);
-    glowEl.style.cssText = `position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;z-index:2;` +
+    const ga = (night > 0.5 ? 0.22 : 0.42) * (1 - P.oc * 0.7) * (st.alt > -5 || night > 0.5 ? 1 : 0.2);
+    glowEl.style.cssText = `position:absolute;inset:0;pointer-events:none;z-index:2;` + // plain transparency (blend modes were costly over the drifting clouds)
       `background:radial-gradient(ellipse 55% 60% at ${lx}% ${ly}%,${css(gc, ga)},${css(gc, ga * 0.35)} 35%,transparent 72%)`;
     setTimeout(() => { if (gen === cloudGen) host.appendChild(glowEl); }, 40 + layers.length * 60);
     host.style.background = grey > 0 ? `linear-gradient(180deg,${css(shade, grey * 0.8)},transparent)` : "none"; // overcast deck
@@ -393,7 +398,7 @@ export function createScene(canvas) {
 
   function resize() {
     const w = innerWidth, h = Math.max(innerHeight, document.documentElement.clientHeight);
-    if (Math.abs(w - W) < 2 && Math.abs(h - H) < 80 && W) return; // ignore mobile toolbar jitter
+    if (W && Math.abs(w - W) < 2 && Math.abs(h - H) < H * 0.25) return; // height-only changes (the phone toolbar sliding while you scroll) never rebuild the sky: that rebuild was the flicker
     W = w; H = h; dpr = Math.min(1.5, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     build();
@@ -402,5 +407,5 @@ export function createScene(canvas) {
   resize(); requestAnimationFrame(loop);
 
   let key = "", paused = false;
-  return { pause(p) { paused = p; host.style.visibility = p ? "hidden" : ""; }, set(s) { const n = { ...st, ...s }; const k = JSON.stringify(n, (q, v) => typeof v === "number" ? Math.round(v * 10) / 10 : v); if (k === key) return; key = k; st = n; build(); }, colors: () => P };
+  return { pause(p, hide) { paused = p; host.style.visibility = p && hide ? "hidden" : ""; applyPlay(); }, /* pause = clouds freeze in place; hide only when asked */ set(s) { const n = { ...st, ...s }; const k = JSON.stringify(n, (q, v) => typeof v === "number" ? Math.round(v * 10) / 10 : v); if (k === key) return; key = k; st = n; build(); }, colors: () => P };
 }

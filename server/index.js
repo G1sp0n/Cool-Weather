@@ -98,11 +98,27 @@ async function geocode(url, res) {
   } catch (e) { res.writeHead(502); res.end('{"results":[]}'); }
 }
 
+// Air quality + UV pass-through (Open-Meteo, free, no key). WeatherNext 3 has neither field.
+async function air(url, res) {
+  const lat = +url.searchParams.get("lat"), lon = +url.searchParams.get("lon");
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { res.writeHead(400); return res.end('{"error":"bad lat/lon"}'); }
+  const key = `a:${lat.toFixed(2)},${lon.toFixed(2)}`, hit = cache.get(key);
+  if (hit && Date.now() - hit.at < 3600e3) return res.end(hit.body);
+  try {
+    const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&hourly=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,uv_index&timeformat=unixtime&forecast_days=7`);
+    if (!r.ok) throw new Error(r.status);
+    const body = await r.text();
+    cache.set(key, { at: Date.now(), body });
+    res.end(body);
+  } catch (e) { res.writeHead(502); res.end('{"error":"air quality unavailable"}'); }
+}
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   res.setHeader("Access-Control-Allow-Origin", ORIGIN);
   res.setHeader("Content-Type", "application/json");
   if (url.pathname === "/geocode") return geocode(url, res);
+  if (url.pathname === "/air") return air(url, res);
   if (url.pathname !== "/forecast") { res.writeHead(404); return res.end('{"error":"not found"}'); }
   const lat = +url.searchParams.get("lat"), lon = +url.searchParams.get("lon");
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { res.writeHead(400); return res.end('{"error":"bad lat/lon"}'); }

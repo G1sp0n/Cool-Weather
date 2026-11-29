@@ -314,7 +314,7 @@ function defaultCoverage() {
   }
   return out;
 }
-const CLOUD_AMOUNT = 0.68; // share of the reference coverage that is shown (1 = full map)
+const CLOUD_AMOUNT = 0.5; // share of the reference coverage that is shown (1 = full map)
 function genClouds(cov) {
   const W = 1024, H = 512, R = () => Math.random() * 400 + 50;
   const o = [R(), R(), R(), R(), R(), R(), R()];
@@ -362,8 +362,28 @@ export function ll2v(lat, lon, r = 1) {
 
 export function createEarth(canvas, opts = {}) {
   const T = buildTextures();
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
-  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio)); // full-screen globe: cap sharpness to save GPU
+  const MB = !!opts.mini; // page-end globe: gentle motion blur (each frame is blended over the last one)
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power", preserveDrawingBuffer: MB });
+  renderer.setPixelRatio(Math.min(MB ? 1 : 1.5, devicePixelRatio)); // page-end globe at 1x: it runs at twice the frame rate for the same cost
+  // motion blur: draw the globe into an offscreen image, then lay it over the previous frame at 60% strength
+  const mb = MB ? (() => {
+    const rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4 }); // keeps the edges antialiased
+    const K = 0.62; // share of the new frame; the rest is the previous frame fading out (no lasting ghosts)
+    const vs = "varying vec2 u; void main(){ u=uv; gl_Position=vec4(position.xy,0.,1.); }";
+    const base = { depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, vertexShader: vs };
+    // pass 1: dim what is already on screen to (1-K)
+    const fade = new THREE.ShaderMaterial({ ...base, fragmentShader: "void main(){ gl_FragColor=vec4(0.,0.,0.," + (1 - K).toFixed(3) + "); }",
+      blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.SrcAlphaFactor });
+    // pass 2: add the fresh frame at K (it is already premultiplied, like the canvas)
+    const mat = new THREE.ShaderMaterial({ ...base, uniforms: { t: { value: rt.texture } },
+      fragmentShader: "uniform sampler2D t; varying vec2 u; void main(){ gl_FragColor=texture2D(t,u)*" + K.toFixed(3) + "; }",
+      blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+    const quad = m => { const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; return q; };
+    const qf = quad(fade), q = quad(mat); qf.renderOrder = 0; q.renderOrder = 1;
+    const qs = new THREE.Scene(); qs.add(qf, q);
+    renderer.autoClear = false;
+    return { rt, qs, qc: new THREE.Camera(), size: new THREE.Vector2() };
+  })() : null;
   const scene = new THREE.Scene();
   let D0 = 4.45; const DMIN = 1.55;      // zoom range: whole planet ↔ close to the surface
   let D = D0, targetD = D0;
@@ -389,9 +409,10 @@ export function createEarth(canvas, opts = {}) {
   // location dots: solid saturated colour + white rim + softly breathing glow
   const dot = (color, size) => {
     const g = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.SphereGeometry(size, 20, 14), new THREE.MeshBasicMaterial({ color }));
+    const col = MB ? new THREE.Color().setHex(color, THREE.LinearSRGBColorSpace) : color; // offscreen pass skips the usual colour conversion
+    const core = new THREE.Mesh(new THREE.SphereGeometry(size, 20, 14), new THREE.MeshBasicMaterial({ color: col }));
     const halo = new THREE.Mesh(new THREE.SphereGeometry(size * 1.32, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const pulse = new THREE.Mesh(new THREE.SphereGeometry(size, 20, 14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false }));
+    const pulse = new THREE.Mesh(new THREE.SphereGeometry(size, 20, 14), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.4, depthWrite: false }));
     halo.renderOrder = 3; core.renderOrder = 4; pulse.renderOrder = 3;
     g.add(halo, core, pulse); g.visible = false; g.userData = { pulse, size }; group.add(g); return g;
   };
@@ -407,6 +428,7 @@ export function createEarth(canvas, opts = {}) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+    if (mb) { renderer.getDrawingBufferSize(mb.size); mb.rt.setSize(mb.size.x, mb.size.y); }
     if (opts.fit) { // full-screen globe: size the starting view so the title and buttons have room
       const r = Math.max(110, Math.min(w * 0.42, (h - 250) / 2, 420));
       const t = r * Math.tan(15 * Math.PI / 180) / (h / 2);
@@ -496,7 +518,7 @@ export function createEarth(canvas, opts = {}) {
     if (!visible || !onScreen || (opts.isActive && !opts.isActive())) return;
     // frame budget: header globe 15 fps; big globe 30 fps while moving, 12 fps when idle (clouds + dot glow only)
     const moving = anim || dragging || Math.abs(vel.lon) + Math.abs(vel.lat) > 0.5 || Math.abs(D - targetD) > 0.002 || (opts.autoSpin && opts.autoSpin());
-    const fps = opts.mini ? 20 : moving ? 30 : 12;
+    const fps = 30; // every globe runs at a steady 30 fps (moving or idle)
     if (now - lastFrame < 1000 / fps - 2) return;
     const dt = Math.min(0.1, (now - (lastFrame || now)) / 1000); lastFrame = now;
     if (anim) {
@@ -522,7 +544,8 @@ export function createEarth(canvas, opts = {}) {
     setRot(); group.updateMatrixWorld();
     uni.viewDir.value.copy(cam.position).applyMatrix4(invM.copy(group.matrixWorld).invert()).normalize();
     atmU.sunW.value.copy(uni.sun.value).applyQuaternion(group.quaternion);
-    renderer.render(scene, cam);
+    if (mb) { renderer.setRenderTarget(mb.rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.render(mb.qs, mb.qc); }
+    else renderer.render(scene, cam);
     if (dofCtx) {
       const dw = Math.max(1, Math.round(canvas.width / 4)), dh = Math.max(1, Math.round(canvas.height / 4)); // quarter-size copy: upscaling does the blurring
       if (opts.dof.width !== dw || opts.dof.height !== dh) { opts.dof.width = dw; opts.dof.height = dh; }
