@@ -43,12 +43,17 @@ export function createScene(canvas) {
     const oc = cl01((cloud - 0.35) / 0.55) * 0.92;
     const grey = mul([148, 156, 162], light * (rain > 0 ? 0.82 : 1)), greyH = mul([196, 198, 196], light * (rain > 0 ? 0.85 : 1));
     top = mixc(top, grey, oc); hor = mixc(hor, greyH, oc);
+    const wet = cl01(rain / 2.5) * oc;                                   // rain: lower, darker, slightly blue-grey deck
+    top = mixc(top, mul([92, 104, 118], light), wet * 0.6); hor = mixc(hor, mul([150, 160, 170], light), wet * 0.45);
+    const fogK = cl01((st.fog - 0.6) / 0.35);                            // fog: the whole sky goes milky and flat
+    const milk = mul([146, 150, 154], 0.3 + 0.7 * light);                // dark grey, not white
+    top = mixc(top, mixc(milk, top, 0.25), fogK * 0.85); hor = mixc(hor, milk, fogK * 0.95);
     const warm = cl01(1 - Math.abs(alt - 3) / 9) * (1 - oc);
     const ground = st.snowGround ? [222, 228, 234]
       : { winter: [112, 104, 88], spring: [104, 126, 70], summer: [92, 118, 58], autumn: [140, 118, 80] }[st.season];
     const spruce = st.snowGround ? [52, 66, 64] : [30, 44, 38];
     const lightK = 0.18 + 0.82 * light;
-    return { top, hor, light, oc, warm, lightK,
+    return { top, hor, light, oc: Math.max(oc, fogK * 0.8), warm: warm * (1 - fogK), lightK, fogK, wet,
       ground: mixc(mul(ground, lightK), [235, 170, 110], warm * 0.18),
       spruce: mul(spruce, 0.55 + 0.45 * lightK), wood: mul([66, 52, 42], lightK) };
   }
@@ -189,17 +194,21 @@ export function createScene(canvas) {
   // DOM layers above the sky canvas; they scroll away with the top of the page
   const host = document.createElement("div"); host.className = "sky-clouds"; host.setAttribute("aria-hidden", "true");
   canvas.after(host);
+  // rain / snow get their own see-through canvas ABOVE the clouds (they used to be drawn under them, so day rain vanished)
+  const pc = document.createElement("canvas"); pc.className = "sky-parts"; pc.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;filter:blur(.6px);will-change:transform"; let pdpr = 1; pc.setAttribute("aria-hidden", "true"); host.after(pc);
+  const px = pc.getContext("2d");
   const styleEl = document.createElement("style");
   styleEl.textContent = `.sky-clouds{position:absolute;left:0;top:0;width:100%;overflow:hidden;pointer-events:none;z-index:0;
     -webkit-mask:linear-gradient(180deg,#000 72%,transparent);mask:linear-gradient(180deg,#000 72%,transparent)}
     .sky-clouds canvas{position:absolute;left:0;top:0;will-change:transform;animation:skydrift linear infinite}
     .sky-clouds.paused canvas{animation-play-state:paused}
+    .sky-parts{position:absolute;left:0;top:0;width:100%;pointer-events:none;z-index:0;-webkit-mask:linear-gradient(180deg,#000 60%,transparent);mask:linear-gradient(180deg,#000 60%,transparent)}
     @keyframes skydrift{to{transform:translate3d(-50%,0,0)}}
     @media(prefers-reduced-motion:reduce){.sky-clouds canvas{animation:none}}`;
   document.head.appendChild(styleEl);
   // the drift only runs while the sky is on screen (and nothing covers it), so scrolling the rest of the page is free
   let skyVisible = true;
-  const applyPlay = () => host.classList.toggle("paused", !skyVisible || paused);
+  const applyPlay = () => { host.classList.toggle("paused", !skyVisible || paused); };
   new IntersectionObserver(es => { skyVisible = es[0].isIntersecting; applyPlay(); }).observe(host);
 
   let cloudGen = 0;
@@ -215,14 +224,19 @@ export function createScene(canvas) {
     const litDay = mixc([255, 255, 255], [255, 214, 172], P.warm * 0.7), shadeDay = mixc(mixc([170, 188, 212], P.top, 0.25), [190, 150, 140], P.warm * 0.4);
     const litNight = [118, 130, 156], shadeNight = mixc([36, 44, 62], P.top, 0.3);
     const grey = cl01((k - 0.7) / 0.25); // overcast turns everything greyer
-    const lit = mixc(mixc(litNight, litDay, day), [214, 218, 224], grey * 0.6).map(v => v * (0.55 + 0.45 * Math.max(dayL, night)));
-    const shade = mixc(mixc(shadeNight, shadeDay, day), [120, 128, 140], grey * 0.7);
+    let lit = mixc(mixc(litNight, litDay, day), [214, 218, 224], grey * 0.6).map(v => v * (0.55 + 0.45 * Math.max(dayL, night)));
+    let shade = mixc(mixc(shadeNight, shadeDay, day), [120, 128, 140], grey * 0.7);
+    if (P.wet > 0) { shade = mixc(shade, mul([70, 78, 92], 0.4 + 0.6 * dayL), P.wet * 0.75); lit = mixc(lit, mul([178, 184, 192], 0.4 + 0.6 * dayL), P.wet * 0.5); } // rain: dark, heavy undersides
+    if (P.fogK > 0) { const m = mul([168, 172, 176], 0.3 + 0.7 * dayL); lit = mixc(lit, m, P.fogK); shade = mixc(shade, mul(m, 0.72), P.fogK); } // fog: soft grey grain
     const W2 = Math.max(W, 360), kWide = Math.max(1, W2 / 1300); // wide screens: coarser texture pixels (same cost), never stretched
     const nightA = 1 - night * 0.35;
-    const layers = [ // far → near; each is a band of the sky. Higher = smaller, flatter, hazier, slower (perspective)
+    const fogL = P.fogK, wetL = P.wet;
+    const layers = fogL > 0.5 ? [ // fog: no clouds, one even sheet of fine grey noise drifting very slowly
+      { scale: 2.2, squash: 1.1, top: 0.0, bottom: 1.0, cov: 0.98, absorb: 0.2, alpha: 0.6, speed: 0.15, haze: 0.55, res: 2 }
+    ] : [ // far → near; each is a band of the sky. Higher = smaller, flatter, hazier, slower (perspective)
       { scale: 9, squash: 1.9, top: 0.0, bottom: 0.36, cov: 0.22 + k * 0.5, absorb: 0.9, alpha: 0.85 * nightA, speed: 0.35, haze: 0.22, res: 2 },
       { scale: 5.5, squash: 1.6, top: 0.12, bottom: 0.64, cov: 0.24 + k * 0.5, absorb: 1.0, alpha: 0.95 * nightA, speed: 0.6, haze: 0.08, res: 2 },
-      { scale: 3.2, squash: 1.4, top: 0.38, bottom: 1.0, cov: 0.26 + k * 0.5, absorb: 1.1, alpha: 1 * nightA, speed: 1, haze: 0, res: 2 }
+      { scale: 3.2, squash: 1.4, top: 0.38, bottom: 1.0, cov: 0.26 + k * 0.5, absorb: 1.1 + wetL * 0.6, alpha: 1 * nightA, speed: 1 + wetL * 0.4, haze: 0, res: 2 }
     ];
     const gen = ++cloudGen; // a newer weather update cancels layers still being built
     layers.forEach((o, i) => setTimeout(() => { // one layer per task, so building never freezes the page
@@ -237,11 +251,23 @@ export function createScene(canvas) {
     // glow from the light source over the clouds (screen blend: lifts the clouds near it, barely touches empty sky)
     const glowEl = document.createElement("div"), lx = (lightX * 100).toFixed(1), ly = (lightY * H / hh * 100).toFixed(1);
     const gc = night > 0.5 ? [190, 205, 240] : mixc([255, 246, 228], [255, 196, 130], P.warm);
-    const ga = (night > 0.5 ? 0.22 : 0.42) * (1 - P.oc * 0.7) * (st.alt > -5 || night > 0.5 ? 1 : 0.2);
+    const ga = (night > 0.5 ? 0.22 : 0.42) * (1 - P.oc * 0.7) * (st.alt > -5 || night > 0.5 ? 1 : 0.2) * (1 - P.fogK * 0.2) * (1 - P.wet * 0.6); // rain hides the light source; in fog it glows through as a soft patch
     glowEl.style.cssText = `position:absolute;inset:0;pointer-events:none;z-index:2;` + // plain transparency (blend modes were costly over the drifting clouds)
       `background:radial-gradient(ellipse 55% 60% at ${lx}% ${ly}%,${css(gc, ga)},${css(gc, ga * 0.35)} 35%,transparent 72%)`;
     setTimeout(() => { if (gen === cloudGen) host.appendChild(glowEl); }, 40 + layers.length * 60);
     host.style.background = grey > 0 ? `linear-gradient(180deg,${css(shade, grey * 0.8)},transparent)` : "none"; // overcast deck
+    if (P.fogK > 0.05) { // fog: a milky veil that thickens toward the ground, plus a low bank that drifts across
+      const mc = mul(P.hor, 0.92), f = P.fogK * 0.6; // a light grey haze toward the ground, kept subtle
+      const veil = document.createElement("div");
+      veil.style.cssText = `position:absolute;inset:0;pointer-events:none;z-index:3;background:linear-gradient(180deg,${css(mc, (0.18 * f).toFixed(2))} 0%,${css(mc, (0.5 * f).toFixed(2))} 55%,${css(mc, (0.78 * f).toFixed(2))} 100%)`;
+      setTimeout(() => { if (gen === cloudGen) host.appendChild(veil); }, 40 + layers.length * 60);
+    }
+    if (P.wet > 0.05) { // rain: a grey curtain hanging under the cloud base
+      const c = mul(shade, 0.9), rgbS = `${c.map(Math.round).join(",")}`;
+      const curtain = document.createElement("div");
+      curtain.style.cssText = `position:absolute;inset:0;pointer-events:none;z-index:3;background:linear-gradient(180deg,transparent 18%,rgba(${rgbS},${(0.34 * P.wet).toFixed(2)}) 52%,rgba(${rgbS},${(0.2 * P.wet).toFixed(2)}) 100%)`;
+      setTimeout(() => { if (gen === cloudGen) host.appendChild(curtain); }, 40 + layers.length * 60);
+    }
   }
 
   function buildFront() {
@@ -349,58 +375,60 @@ export function createScene(canvas) {
     const r = rng(st.seed + 5);
     const n = st.snow ? Math.round(120 + Math.min(1, st.rain / 2) * 260) : st.rain > 0.05 ? Math.round(Math.min(520, 60 + st.rain * 120)) : 0;
     parts = Array.from({ length: n }, () => ({ x: r() * W, y: r() * H, z: 0.3 + r() * 0.7, p: r() * 6.28 }));
+    px.setTransform(1, 0, 0, 1, 0, 0); px.clearRect(0, 0, pc.width, pc.height); // no drops left over from the previous weather
   }
 
   function build() {
     if (!W) return;
-    P = palette(); document.documentElement.style.setProperty("--sky-hor", css(P.hor)); buildBack(); buildClouds(); if (!SKY_ONLY) { buildFront(); buildFog(); } buildParts();
+    P = palette(); document.documentElement.style.setProperty("--sky-hor", css(P.hor)); document.documentElement.style.setProperty("--sky-top", css(P.top)); buildBack(); buildClouds(); if (!SKY_ONLY) { buildFront(); buildFog(); } buildParts();
     draw(0);
   }
 
-  function draw(dt) {
+  // the sky itself is drawn once per weather change; only the drops move
+  function drawSky() {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(L.back[0], 0, 0);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // (clouds are separate GPU-drifted layers now; this canvas is just the sky, plus rain or snow)
-    if (!SKY_ONLY) ctx.drawImage(L.front[0], 0, 0, W, H);
-    fogX = (fogX + dt * (4 + st.wind)) % (W * 2);
-    const fy = H * 0.5, fa = Math.min(1, 0.25 + st.fog * 1.1);
-    ctx.globalAlpha = SKY_ONLY ? 0 : fa;
-    if (!SKY_ONLY) { ctx.drawImage(L.fog[0], -fogX, fy, W * 2, H * 0.34); ctx.drawImage(L.fog[0], W * 2 - fogX, fy, W * 2, H * 0.34); }
-    ctx.globalAlpha = 1;
-    if (parts.length) {
-      const lc = mixc(P.hor, [255, 255, 255], 0.5);
-      if (st.snow) {
-        ctx.fillStyle = css(mixc([250, 252, 255], P.hor, 0.2), 0.85);
-        for (const q of parts) {
-          q.y += dt * (30 + q.z * 60); q.x += dt * (st.wind * 6 * q.z) + Math.sin(q.p + q.y / 40) * 0.4; if (q.y > H) { q.y = -4; q.x = Math.random() * W; } if (q.x > W) q.x -= W;
-          ctx.beginPath(); ctx.arc(q.x, q.y, 0.8 + q.z * 2, 0, 7); ctx.fill();
-        }
-      } else {
-        ctx.strokeStyle = css(lc, 0.35); ctx.lineWidth = 1; ctx.beginPath();
-        const ang = Math.min(0.5, st.wind * 0.04);
-        for (const q of parts) {
-          const sp = 700 + q.z * 600; q.y += dt * sp; q.x += dt * sp * ang; if (q.y > H) { q.y = -20; q.x = Math.random() * W; } if (q.x > W) q.x -= W;
-          const l = 10 + q.z * 16; ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - l * ang, q.y - l);
-        }
-        ctx.stroke();
+  }
+  // rain / snow: every display frame (up to 60 fps), cleared each time; each drop is drawn as the streak
+  // it would leave on film with a 1/48 s shutter (24 fps, 180°), so the motion reads smooth and cinematic
+  const SHUTTER = 1 / 48;
+  function drawParts(dt) {
+    px.setTransform(1, 0, 0, 1, 0, 0); px.clearRect(0, 0, pc.width, pc.height);
+    if (!parts.length) return;
+    px.setTransform(pdpr, 0, 0, pdpr, 0, 0); px.lineCap = "round";
+    const dayL = P.light, lc = mixc(mixc(P.hor, [255, 255, 255], 0.75), [232, 242, 255], 0.5); // bright drops, like Apple's, to stand off dark clouds
+    if (st.snow) {
+      px.strokeStyle = css([250, 252, 255], 0.9);
+      for (const q of parts) {
+        const vy = 30 + q.z * 60, vx = st.wind * 6 * q.z + Math.cos(q.p + q.y / 40) * 10;
+        q.y += dt * vy; q.x += dt * vx; if (q.y > H) { q.y = -4; q.x = Math.random() * W; } if (q.x > W) q.x -= W; if (q.x < 0) q.x += W;
+        px.lineWidth = 1.8 + q.z * 4.2; px.beginPath(); px.moveTo(q.x, q.y); px.lineTo(q.x - vx * SHUTTER, q.y - vy * SHUTTER - 0.01); px.stroke();
+      }
+    } else {
+      const ang = Math.min(0.5, st.wind * 0.04);
+      for (const q of parts) { const sp = 700 + q.z * 600; q.y += dt * sp; q.x += dt * sp * ang; if (q.y > H) { q.y = -40; q.x = Math.random() * W; } if (q.x > W) q.x -= W; }
+      for (const [far, a, w] of [[true, 0.34 + dayL * 0.12, 1.1], [false, 0.62 + dayL * 0.2, 1.7]]) { // far drops thinner and fainter, near ones brighter
+        px.strokeStyle = css(lc, a); px.lineWidth = w; px.beginPath();
+        for (const q of parts) { if ((q.z < 0.6) !== far) continue; const l = (700 + q.z * 600) * SHUTTER; px.moveTo(q.x, q.y); px.lineTo(q.x - l * ang, q.y - l); }
+        px.stroke();
       }
     }
   }
+  function draw(dt) { drawSky(); drawParts(dt); }
 
   function loop(now) {
     requestAnimationFrame(loop);
-    if (!parts.length || document.hidden || reduce || paused || scrollY > H) return; // nothing moves on this canvas unless it rains or snows
-    if (now - last < 41) return; // 24 fps, film rate, is plenty for drifting fog and rain
-    const dt = Math.min(0.1, (now - last) / 1000); last = now;
-    draw(dt);
+    if (!parts.length || document.hidden || reduce || paused || scrollY > H) { last = now; return; } // nothing moves unless it rains or snows
+    if (now - last < 15) return; // display rate, capped at 60 fps (120 Hz phones don't need more)
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    drawParts(dt);
   }
-
   function resize() {
     const w = innerWidth, h = Math.max(innerHeight, document.documentElement.clientHeight);
     if (W && Math.abs(w - W) < 2 && Math.abs(h - H) < H * 0.25) return; // height-only changes (the phone toolbar sliding while you scroll) never rebuild the sky: that rebuild was the flicker
     W = w; H = h; dpr = Math.min(1.5, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    pdpr = Math.min(1, devicePixelRatio || 1); pc.width = Math.round(W * pdpr); pc.height = Math.round(H * pdpr); pc.style.height = H + "px";
     build();
   }
   let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(resize, 150); });

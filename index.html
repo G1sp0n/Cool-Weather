@@ -16,7 +16,7 @@
   /* text on the dark glass tiles */
   --fg:#ffffff; --fg-2:rgba(255,255,255,.80); --fg-3:rgba(255,255,255,.60); --fg-line:rgba(255,255,255,.12); --rain:#8fd3ff;
   /* dark mode (night): smoked glass */
-  --g-bg:linear-gradient(165deg,rgba(28,34,44,.42),rgba(16,20,28,.50));
+  --g-bg:linear-gradient(165deg,color-mix(in srgb,rgba(28,34,44,.42),var(--sky-top,#1c2230) 22%),color-mix(in srgb,rgba(16,20,28,.50),var(--sky-top,#1c2230) 14%)); /* tinted by the sky colour */
   --g-filter:blur(20px) saturate(150%) brightness(.78); --g-filter-lite:blur(12px) saturate(150%) brightness(.8);
   --g-edge:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px rgba(255,255,255,.07);
   --g-sheen:rgba(255,255,255,.07); --g-flat:linear-gradient(165deg,rgba(30,38,52,.62),rgba(18,23,33,.7));
@@ -64,7 +64,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 html.light{
   --fg:#3e4a5a; --fg-2:rgba(52,66,84,.78); --fg-3:rgba(52,66,84,.58); --fg-line:rgba(52,66,84,.12); --rain:#1d78c4; /* softer warm grey instead of near-black */
   --ink:#3e4a5a; --ink-2:rgba(52,66,84,.76); --ink-3:rgba(52,66,84,.54); --line:rgba(52,66,84,.12);
-  --g-bg:linear-gradient(165deg,rgba(255,255,255,.58),rgba(246,247,249,.46));
+  --g-bg:linear-gradient(165deg,color-mix(in srgb,rgba(255,255,255,.58),var(--sky-top,#fff) 16%),color-mix(in srgb,rgba(246,247,249,.46),var(--sky-top,#fff) 12%)); /* tinted by the sky colour */
   --g-filter:blur(20px) saturate(160%) brightness(1.06); --g-filter-lite:blur(12px) saturate(160%) brightness(1.05);
   --g-edge:inset 0 1px 0 rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.35);
   --g-sheen:rgba(255,255,255,.28); --g-flat:linear-gradient(165deg,rgba(255,255,255,.66),rgba(246,247,249,.56));
@@ -217,6 +217,15 @@ html.light .range{background:rgba(52,66,84,.1)}
 
 .foot{position:relative;z-index:1;margin-top:-1px !important;box-shadow:0 60vh 0 60vh #081226;display:flex;flex-direction:column;align-items:center;gap:var(--s2);width:100%;margin:0;padding:var(--s2) var(--s4) calc(env(safe-area-inset-bottom) + var(--s8));text-align:center;font-size:12px;line-height:16px;color:rgba(255,255,255,.8);background:#081226}
 .foot .credit{font-size:11px;line-height:16px;opacity:.75}
+.foot .dev-btn{font-size:11px;opacity:.55}
+/* developer sky preview: a small glass panel pinned to the bottom of the screen */
+.dev{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);z-index:35;width:min(calc(100% - 24px),640px);padding:8px;border-radius:20px;display:grid;gap:6px}
+.dev[hidden]{display:none}
+.dev-row{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.dev-row::-webkit-scrollbar{display:none}
+.dev button{flex:none;height:30px;padding:0 11px;border-radius:15px;font-size:12px;font-weight:700;color:var(--fg-2);background:var(--soft)}
+.dev button.on{background:var(--on-bg);color:var(--on-fg)}
+.dev .dev-x{margin-left:auto;width:30px;padding:0;font-size:17px}
 /* folded footer: just a quiet strip with a small handle under the Earth; opens on tap */
 .foot{transition:max-height .4s cubic-bezier(.2,.9,.25,1);overflow:hidden;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .foot.fold{max-height:calc(env(safe-area-inset-bottom) + 44px) !important}
@@ -505,8 +514,14 @@ html.light .ds-chart .cur-l .v{stroke:rgba(255,255,255,.75)}
   <span>WeatherNext 3 by Google DeepMind. Experimental, not an official forecast.<br>Always follow alerts from your local weather service.</span>
   <span class="legal">Forecast data Copyright 2024-6 Google LLC, used under the <a href="https://storage.googleapis.com/weathernext-public/terms-of-use.pdf" target="_blank" rel="noopener">GDM Real-Time Weather Forecasting Experimental Data Terms of Use</a>; data older than 1 hour under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Modified by this app: resampled to hourly and local time, converted to °F/°C and in/mm, and combined into conditions and daily summaries. Not endorsed by Google.</span>
   <span class="credit" id="imgCredit">Earth imagery: NASA</span>
+  <button class="src dev-btn" id="devBtn" type="button">Developer sky preview</button>
 </footer>
 <!-- day page: a glass sheet that rises from the bottom when you tap a day in the 15-day list -->
+<div class="dev glass" id="dev" hidden>
+  <div class="dev-row" id="devKind"><button data-k="">Live</button><button data-k="clear">Clear</button><button data-k="partly">Partly</button><button data-k="cloud">Overcast</button><button data-k="fog">Fog</button><button data-k="drizzle">Drizzle</button><button data-k="rain">Rain</button><button data-k="snow">Snow</button></div>
+  <div class="dev-row" id="devLabel"></div>
+  <div class="dev-row" id="devTime"><button data-t="">Real time</button><button data-t="day">Day</button><button data-t="dusk">Dusk</button><button data-t="night">Night</button><button class="dev-x" id="devX" aria-label="Close developer preview">×</button></div>
+</div>
 <div class="dsheet" id="dsheet" aria-hidden="true">
   <div class="ds-back" id="dsBack"></div>
   <section class="ds-panel glass" id="dsPanel" role="dialog" aria-modal="true" aria-labelledby="dsTitle">

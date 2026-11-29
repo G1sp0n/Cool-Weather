@@ -11,6 +11,13 @@ import { createScene } from "./scene.js";
 
 
 const $ = id => document.getElementById(id);
+const DEV = { on: false, kind: null, time: null, label: null }; // developer preview of every sky (not saved, resets on reload)
+const DEV_ALT = { day: 35, dusk: 2, night: -20 };
+const DEV_SKY = {
+  clear: { cloud: 0.05, rain: 0, fog: 0.1, snow: false }, partly: { cloud: 0.45, rain: 0, fog: 0.15, snow: false }, cloud: { cloud: 0.95, rain: 0, fog: 0.3, snow: false },
+  fog: { cloud: 0.75, rain: 0, fog: 0.97, snow: false }, drizzle: { cloud: 0.88, rain: 0.4, fog: 0.45, snow: false }, rain: { cloud: 0.98, rain: 3, fog: 0.5, snow: false },
+  snow: { cloud: 0.92, rain: 1, fog: 0.4, snow: true, snowGround: true }
+};
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
@@ -106,7 +113,8 @@ function render() {
   const alt = h => sunAltitude(new Date(h.t), place.lat, place.lon);
   const night = h => alt(h) < -0.8;
   // light mode while the sun is up at the chosen place, dark mode after sunset
-  const light = sunAltitude(new Date(nowT), place.lat, place.lon) > -0.8;
+  const kNow = DEV.kind || condition(now);
+  const light = (DEV.time ? DEV_ALT[DEV.time] : sunAltitude(new Date(nowT), place.lat, place.lon)) > -0.8 && !["rain", "drizzle", "fog"].includes(kNow); // dark skies get the dark glass, so tiles match the weather
   document.documentElement.classList.toggle("light", light);
   // (no theme-color tag: on phones the page runs under the status bar with a soft blur instead of a solid band)
   const k0 = condition(now);
@@ -116,7 +124,7 @@ function render() {
   const [t1, t2] = tempColors(now.temp);
   $("temp").style.setProperty("--t1", t1); $("temp").style.setProperty("--t2", t2);
   $("locName").textContent = placeName(place) + (same(place, state.user) ? " · You" : "");
-  { const [a, b] = LINES[k0][night(now) ? 1 : 0]; $("cond").innerHTML = `<span>${a}</span><span>${b}</span>`; $("cond").setAttribute("aria-label", LABEL[k0][night(now) ? 1 : 0]); }
+  { const [a, b] = DEV.label || LINES[k0][night(now) ? 1 : 0]; $("cond").innerHTML = `<span>${a}</span><span>${b}</span>`; $("cond").setAttribute("aria-label", LABEL[k0][night(now) ? 1 : 0]); }
   const pk = place.lat.toFixed(2) + "," + place.lon.toFixed(2), moved = pk !== lastPlace; lastPlace = pk;
   if (moved) state.day = 0; // a new place starts on today
   $("temp").innerHTML = `${T(now.temp)}<sup>°</sup>`;
@@ -167,13 +175,14 @@ function render() {
   $("srcBtn").textContent = state.note;
 
   // background scene follows the real sun + weather
-  const sAlt = sunAltitude(new Date(), place.lat, place.lon), rh = humidity(now);
+  const sAlt = DEV.time ? DEV_ALT[DEV.time] : sunAltitude(new Date(), place.lat, place.lon), rh = humidity(now);
   const snowing = k0 === "snow", recentSnow = H.slice(0, 6).some(h => condition(h) === "snow");
   scene.set({
     alt: sAlt, cloud: now.cloud, rain: now.rain, snow: snowing, wind: now.wind, temp: now.temp,
     fog: clamp(k0 === "fog" ? 0.95 : (rh - 70) / 30 * 0.6 + (now.rain > 0 ? 0.3 : 0) + (sAlt > -6 && sAlt < 8 ? 0.15 : 0), 0.1, 1),
     season: season(place.lat), snowGround: now.temp < -1 || snowing || recentSnow || (season(place.lat) === "winter" && now.temp < 1),
-    seed: Math.round(place.lat * 10 + place.lon * 3)
+    seed: Math.round(place.lat * 10 + place.lon * 3),
+    ...(DEV.kind ? { snowGround: false, ...DEV_SKY[DEV.kind] } : {})
   });
 
   // earth
@@ -810,4 +819,27 @@ addEventListener("resize", () => { if (DS.open) renderDay(); });
   foot.tabIndex = 0; foot.setAttribute("role", "button"); foot.setAttribute("aria-label", "Show sources and info");
   foot.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); set(foot.classList.contains("fold")); } });
   set(false);
+}
+
+{ // developer sky preview: swap the background (and light/dark) to any weather and time of day
+  const panel = $("dev"), mark = () => {
+    for (const b of $("devKind").children) b.classList.toggle("on", (b.dataset.k || null) === DEV.kind);
+    for (const b of $("devTime").querySelectorAll("[data-t]")) b.classList.toggle("on", (b.dataset.t || null) === DEV.time);
+  };
+  const show = on => { DEV.on = on; panel.hidden = !on; if (!on) { DEV.kind = null; DEV.time = null; DEV.label = null; render(); } mark(); };
+  $("devBtn").addEventListener("click", e => { e.stopPropagation(); show(true); scrollTo({ top: 0, behavior: "smooth" }); });
+  $("devX").onclick = () => show(false);
+  $("devKind").addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (!b) return; DEV.kind = b.dataset.k || null; mark(); render(); });
+  $("devTime").addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (!b) return; DEV.time = b.dataset.t || null; mark(); render(); });
+  if (new URLSearchParams(location.search).has("dev")) show(true); // or open the site with ?dev
+}
+
+{ // developer: pick any title-card label (all day and night pairs)
+  const row = $("devLabel"), all = [];
+  for (const k of Object.keys(LINES)) for (const pair of LINES[k]) if (!all.some(p => p[0] === pair[0] && p[1] === pair[1])) all.push(pair);
+  row.innerHTML = `<button data-l="">Auto label</button>` + all.map((p, i) => `<button data-l="${i}">${p[0]} ${p[1]}</button>`).join("");
+  const mark = () => { for (const b of row.children) b.classList.toggle("on", b.dataset.l === "" ? !DEV.label : DEV.label === all[+b.dataset.l]); };
+  row.addEventListener("click", e => { const b = e.target.closest("[data-l]"); if (!b) return; DEV.label = b.dataset.l === "" ? null : all[+b.dataset.l]; mark(); render(); });
+  $("devX").addEventListener("click", () => { DEV.label = null; mark(); });
+  mark();
 }
