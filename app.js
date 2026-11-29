@@ -545,7 +545,7 @@ function renderDay(scrollStrip) {
   if (!state.fc) return;
   const { place, D, base, d, R } = dsHours();
   // strip
-  $("dsStrip").innerHTML = D.map((x, j) => { const i = j - base; return `<button role="tab" class="${i === DS.day ? "on" : ""}${i < 0 ? " past" : ""}" aria-selected="${i === DS.day}" data-i="${i}"><span>${i === 0 ? "Today" : i === -1 ? "Yest." : wdShort.format(new Date(x.date))}</span><b>${new Date(x.date).getUTCDate()}</b></button>`; }).join("");
+  $("dsStrip").innerHTML = D.map((x, j) => { const i = j - base; return `<button role="tab" class="${i === DS.day ? "on" : ""}${i < 0 ? " past" : ""}" aria-selected="${i === DS.day}" data-i="${i}"><span>${i === 0 ? "Now" : i === -1 ? "Pre" : wdShort.format(new Date(x.date))}</span><b>${new Date(x.date).getUTCDate()}</b></button>`; }).join("");
   if (scrollStrip) { const b = $("dsStrip").children[base + DS.day]; b && b.scrollIntoView({ inline: "center", block: "nearest" }); }
   // head
   $("dsIc").innerHTML = icon(d.cond, false);
@@ -686,10 +686,10 @@ function moveCursor(j) {
 }
 function drawDayChart(R, place) {
   const box = $("dsChart"), W = Math.max(280, box.clientWidth), Hh = box.clientHeight || 230;
-  const L = 34, Rr = 10, Tp = DS.mode === "rain" ? 14 : 50, B = 22, cw = W - L - Rr, ch = Hh - Tp - B, n = R.length;
+  const L = 34, Rr = 10, Tp = DS.mode === "rain" ? 14 : 50, B = 38, cw = W - L - Rr, ch = Hh - Tp - B, n = R.length;
   const xOf = i => L + (n <= 1 ? cw / 2 : i / (n - 1) * cw);
   let grid = "", body = "", top = "", yOf, ticks;
-  const xl = R.map((h, i) => [h, i]).filter(([h]) => local(place, h.t).getUTCHours() % 6 === 0).map(([h, i]) => `<text x="${xOf(i)}" y="${Hh - 6}" text-anchor="middle">${hourLbl(place, h.t)}</text>`).join("");
+  const xl = R.map((h, i) => [h, i]).filter(([h]) => local(place, h.t).getUTCHours() % 6 === 0).map(([h, i]) => `<text x="${xOf(i)}" y="${Hh - 12}" text-anchor="middle">${hourLbl(place, h.t)}</text>`).join("");
   if (DS.mode === "temp") {
     const lo = Math.min(...R.map(h => h.temp10)), hi = Math.max(...R.map(h => h.temp90)), pad = Math.max(1, (hi - lo) * 0.12);
     const y0 = lo - pad, y1 = hi + pad; yOf = v => Tp + (1 - (v - y0) / (y1 - y0)) * ch;
@@ -725,7 +725,7 @@ function drawDayChart(R, place) {
   grid = R.map((h, i) => { const hr = local(place, h.t).getUTCHours(); return `<line class="gl" x1="${xOf(i)}" x2="${xOf(i)}" y1="${Tp}" y2="${Tp + ch}" opacity="${hr % 6 ? .35 : .9}"/>`; }).join("") + grid;
   // "now" marker on today
   let now = "";
-  if (DS.day === 0) { const i = R.findIndex(h => h.t > Date.now()) - 1; if (i >= 0) now = (i > 0 ? `<path class="past" d="M${xOf(i).toFixed(1)} 0H22A22 22 0 0 0 0 22V${Hh - 22}A22 22 0 0 0 22 ${Hh}H${xOf(i).toFixed(1)}Z"/>` + (xOf(i) - L > 54 ? `<text class="past-t" x="${L + 6}" y="${Tp + 12}">Earlier</text>` : "") : "") + `<line x1="${xOf(i)}" x2="${xOf(i)}" y1="${Tp}" y2="${Tp + ch}" stroke="var(--fg-3)" stroke-dasharray="2 3"/>`; } // hours that already happened get a soft shade
+  if (DS.day === 0) { const i = R.findIndex(h => h.t > Date.now()) - 1; if (i >= 0) now = (i > 0 ? (() => { const r = parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, x = xOf(i).toFixed(1); return `<path class="past" d="M${x} 0H${r}A${r} ${r} 0 0 0 0 ${r}V${Hh - r}A${r} ${r} 0 0 0 ${r} ${Hh}H${x}Z"/>`; })() + (xOf(i) - L > 54 ? `<text class="past-t" x="${L + 6}" y="${Tp + 12}">Earlier</text>` : "") : "") + `<line x1="${xOf(i)}" x2="${xOf(i)}" y1="${Tp}" y2="${Tp + ch}" stroke="var(--fg-3)" stroke-dasharray="2 3"/>`; } // hours that already happened get a soft shade
   const geo = { L, cw, n, xOf, yOf, Tp, ch, W, R, place }; box._geo = geo;
   const cur = curSVG(geo, DS.scrub);
   box.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}" role="img" aria-label="${DS.mode} chart">${grid}${now.split("<line")[0]}${body}${now.includes("<line") ? "<line" + now.split("<line").slice(1).join("<line") : ""}${top}${xl}<g id="dsCur">${cur}</g></svg><div class="cur-tip" aria-hidden="true"></div>`;
