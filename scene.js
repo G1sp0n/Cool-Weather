@@ -228,6 +228,7 @@ export function createScene(canvas) {
     let shade = mixc(mixc(shadeNight, shadeDay, day), [120, 128, 140], grey * 0.7);
     if (P.wet > 0) { shade = mixc(shade, mul([70, 78, 92], 0.4 + 0.6 * dayL), P.wet * 0.75); lit = mixc(lit, mul([178, 184, 192], 0.4 + 0.6 * dayL), P.wet * 0.5); } // rain: dark, heavy undersides
     if (P.fogK > 0) { const m = mul([168, 172, 176], 0.3 + 0.7 * dayL); lit = mixc(lit, m, P.fogK); shade = mixc(shade, mul(m, 0.72), P.fogK); } // fog: soft grey grain
+    document.documentElement.style.setProperty("--cloud-lit", css(lit)); document.documentElement.style.setProperty("--cloud-shade", css(shade)); dispatchEvent(new Event("skychange")); // shared with the blob so it matches the clouds
     const W2 = Math.max(W, 360), kWide = Math.max(1, W2 / 1300); // wide screens: coarser texture pixels (same cost), never stretched
     const nightA = 1 - night * 0.35;
     const fogL = P.fogK, wetL = P.wet;

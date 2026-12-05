@@ -173,6 +173,7 @@ function render() {
   document.querySelectorAll(".day").forEach((b, i) => b.onclick = () => openDay(i)); // the day page replaces switching the timeline
   if (window.dsOpen) renderDay(); // keep an open day page in sync after refreshes / unit changes
   renderHours(); // after the day list exists, so the selected day is highlighted
+  if (BLOB && BLOB.on) renderBlob(); // (var: safe to read before the blob code below has run)
 
   $("srcBtn").textContent = state.note;
 
@@ -844,4 +845,214 @@ addEventListener("resize", () => { if (DS.open) renderDay(); });
   row.addEventListener("click", e => { const b = e.target.closest("[data-l]"); if (!b) return; DEV.label = b.dataset.l === "" ? null : all[+b.dataset.l]; mark(); render(); });
   $("devX").addEventListener("click", () => { DEV.label = null; mark(); });
   mark();
+}
+
+// ---------- blob test: the next 24 hours as one breathing blob ----------
+// The outline goes clockwise from the top (now) around the circle, one bump per hour: warmer hours push out, colder hours pull in.
+// Soft glow layers (blurred on the GPU) give the "My Wave" look; a crisp line on top carries the actual temperature shape.
+var BLOB = { on: false, hrs: [], scrub: null, raf: 0, t0: performance.now() };
+function blobOn(on) {
+  BLOB.on = on; document.documentElement.classList.toggle("blob", on); $("blobView").hidden = !on;
+  store.set("gw_blob", on);
+  if (on) { renderBlob(); scrollTo({ top: 0 }); blobLoop(); } else { cancelAnimationFrame(BLOB.raf); BLOB.raf = 0; render(); }
+  const b = $("devBlob"); if (b) b.classList.toggle("on", on);
+}
+function renderBlob() {
+  if (!BLOB.on || !state.fc) return;
+  const R = state.fc.hourly.slice(0, 25);
+  BLOB.hrs = R; BLOB.lo = Math.min(...R.map(h => h.temp)); BLOB.hi = Math.max(...R.map(h => h.temp));
+  // amplification: how hard the day's temperature swing pushes the shape and colours.
+  // A flat winter day (2-3° swing) gets pushed a lot so the change is visible; a summer day with cold nights (15°+) is calmed down.
+  const range = Math.max(0.3, BLOB.hi - BLOB.lo);
+  BLOB.shapeK = clamp(2 - range / 12, 0.95, 1.85);             // 2° → 1.85, 10° → 1.15, 15°+ → 0.95
+  // the warm half / cold half of a day makes the shape look like a circle pushed off-centre;
+  // take out most of that one-sided lean so the dips and bulges themselves get the depth
+  { let c = 0, s = 0; for (let j = 0; j < 96; j++) { const f = j / 96, v = rawK(f) - 0.5; c += v * Math.cos(ang(f)); s += v * Math.sin(ang(f)); } BLOB.h1 = [c * 2 / 96, s * 2 / 96]; }
+  BLOB.colK = clamp(8 / range, 1, 3.5);                         // colours: small swings stretched up to 3.5× around the day's middle
+  BLOB.mid = (BLOB.hi + BLOB.lo) / 2;
+  BLOB.h0 = local(state.place, R[0].t).getUTCHours(); /* clock hour of "now" */ BLOB.tones = null; BLOB.sk = null; BLOB.pat = null; grainOnce(); blobMid(); drawBlob(performance.now());
+}
+function placeRing() {}
+// grain: one small noise tile drawn once, used as a pattern inside the blob (bigger grains, clipped to the shape)
+function grainOnce() {
+  if (BLOB.grainCv) return;
+  const c = document.createElement("canvas"); c.width = c.height = 96; const x = c.getContext("2d"), d = x.createImageData(96, 96);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() < 0.5 ? 255 : 0; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 22 + Math.random() * 58 | 0; }
+  x.putImageData(d, 0, 0); BLOB.grainCv = c;
+}
+// temperature at fraction f (0..1) of the next 24 hours, smoothly interpolated
+function tempAt(f) {
+  f = ((f % 1) + 1) % 1; const R = BLOB.hrs, x = f * 24, i = Math.min(23, Math.floor(x)), k = x - i, a = R[i].temp, b = R[Math.min(R.length - 1, i + 1)].temp;
+  const v = a + (b - a) * (k * k * (3 - 2 * k));
+  if (f < 0.86) return v; const m = (f - 0.86) / 0.14, s = m * m * (3 - 2 * m); return v + (R[0].temp - v) * s; // close the loop smoothly back to now
+}
+// colour temperature after amplification (small swings stretched so the colours actually change)
+const colTemp = c => BLOB.mid + (c - BLOB.mid) * BLOB.colK;
+// the shape: a soft pebble whose bumps come from the temperature (warmer = out), scaled by the amplification
+function rawK(f) { return BLOB.hi - BLOB.lo < 0.3 ? 0.5 : (tempAt(f) - BLOB.lo) / (BLOB.hi - BLOB.lo); }
+function rAt(f, base, amp) {
+  const a = ang(f), h = BLOB.h1 || [0, 0];
+  let v = rawK(f) - 0.5 - 0.7 * (h[0] * Math.cos(a) + h[1] * Math.sin(a));          // day's shape with the one-sided lean mostly removed
+  v = Math.sign(v) * Math.pow(Math.min(1, Math.abs(v) * 2), 0.75) / 2;               // lift small dips and bumps so they read
+  const pebble = 1 + 0.035 * Math.cos(2 * a + 0.6) + 0.015 * Math.cos(3 * a - 1.1);  // gentle oval, never a perfect circle
+  return (base + amp * BLOB.shapeK * v) * pebble;
+}
+const ang = f => -Math.PI / 2 + f * Math.PI * 2;
+function sizeCv(c, k) { const w = c.clientWidth || c.parentElement.clientWidth, d = Math.min(1.5, devicePixelRatio || 1) * k, px = Math.max(1, Math.round(w * d)); if (c.width !== px) { c.width = c.height = px; } return d; }
+function shapeGlass() {} // (the blob is a soft glow, nothing to cut)
+function blobMid() {
+  const place = state.place, R = BLOB.hrs, i = BLOB.scrub ?? 0, h = R[i]; if (!h) return;
+  const nt = sunAltitude(new Date(h.t), place.lat, place.lon) < -0.8, k = DEV.kind || condition(h), [a, b] = (i === 0 && DEV.label) || titleFor(k, nt, h);
+  $("bvTemp").innerHTML = `${T(h.temp)}<sup>°</sup>`;
+  $("bvTime").textContent = BLOB.scrub ? hourLbl(place, h.t) : "Now";
+  $("bvCond").textContent = `${a} ${b}`;
+  const ch = chanceOf(h), wet = BLOB.scrub && ch >= 30; $("bvHL").classList.toggle("wet", wet); /* rain or snow likely: the chance glows purple */
+  const hl = $("bvHL"); if (!hl.firstElementChild) hl.innerHTML = `<span class="bv-ch"></span><span class="bv-rest"></span>`; /* kept in place so the purple can fade smoothly */
+  hl.firstElementChild.textContent = BLOB.scrub ? `${ch}% ${h.temp <= 0.5 ? "snow" : "rain"}` : ""; hl.lastElementChild.textContent = BLOB.scrub ? ` · ${windFmt(h.wind).join(" ")}` : `H ${T(BLOB.hi)}° · L ${T(BLOB.lo)}°`;
+}
+// glow tones: the tile colours, lifted a little lighter so the blob glows above the tiles' look
+function blobTones() {
+  const root = document.documentElement, sky = (getComputedStyle(root).getPropertyValue("--sky-top").match(/\d+/g) || [60, 110, 180]).slice(0, 3).map(Number);
+  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k)), up = c => mix(c, [255, 255, 255], 0.18);
+  let t;
+  if (root.classList.contains("greyday")) t = [[116, 122, 132], [150, 156, 164], [92, 98, 108]];
+  else if (root.classList.contains("bright")) t = [mix(sky, [255, 255, 255], 0.4), mix(sky, [255, 255, 255], 0.65), mix(sky, [52, 68, 92], 0.3)];
+  else if (isLight()) t = [[255, 255, 255], [226, 238, 250], [204, 220, 238]];
+  else t = [mix([44, 54, 74], sky, 0.25), mix([74, 88, 114], sky, 0.25), [30, 38, 54]];
+  return t; // the tile colours as they are (the lift made it too bright)
+}
+// shared living edge: very small breathing only, so the temperature shape stays readable
+function edge(f, t, base, amp, ph = 0, s = 1) {
+  return rAt(f, base * s, amp * s) * (1 + 0.022 * Math.sin(t * 0.0008 + ph + f * 12.6) + 0.013 * Math.sin(t * 0.0012 - ph + f * 25));
+}
+function edgePath(x, cx, cy, t, base, amp, ph, s, ox = 0, oy = 0, grow = 0) {
+  x.beginPath();
+  for (let j = 0; j <= 96; j++) { const f = j / 96, r = edge(f, t, base, amp, ph, s) + grow, px = cx + ox + Math.cos(ang(f)) * r, py = cy + oy + Math.sin(ang(f)) * r; j ? x.lineTo(px, py) : x.moveTo(px, py); }
+  x.closePath();
+}
+function ringAdd(x, cx, cy, t, base, amp, grow) { // adds one blob outline to the current path (no beginPath), used for the grain fade rings
+  for (let j = 0; j <= 72; j++) { const f = j / 72, r = Math.max(0, edge(f, t, base, amp) + grow), px = cx + Math.cos(ang(f)) * r, py = cy + Math.sin(ang(f)) * r; j ? x.lineTo(px, py) : x.moveTo(px, py); }
+  x.closePath();
+}
+function lineCol(f, tones, light) {
+  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  const baseC = light ? mix(tones[0], [24, 36, 56], 0.45) : mix(tones[0], [255, 255, 255], 0.55);
+  const k = rawK(f), e = Math.pow(Math.min(1, Math.abs(k - 0.5) * 2), 1.4) * Math.min(1, BLOB.colK / 2 + 0.4);   // only the extremes take colour
+  const tint = k < 0.5 ? (light ? [58, 140, 230] : [130, 196, 255]) : (light ? [236, 104, 46] : [255, 146, 92]);  // soft blue / red-orange
+  return rgb(mix(baseC, tint, e * 0.55));
+}
+function drawBlob(now) {
+  const R = BLOB.hrs; if (!R.length) return;
+  const g = $("bvGlow"), l = $("bvLine"), gx = g.getContext("2d"), lx = l.getContext("2d");
+  const gd = sizeCv(g, 0.4), ld = sizeCv(l, 1), w = l.clientWidth;
+  const base = w * 0.25, amp = w * 0.12, t = now - BLOB.t0, light = isLight(), tones = BLOB.tones || (BLOB.tones = blobTones());
+  const cx = w / 2, cy = w / 2; // stationary
+  // glow body: reaches past the line tips (outer halo), then the main body, then a lighter core that drifts a little inside
+  const off = (g.clientWidth - w) / 2; gx.setTransform(gd, 0, 0, gd, off * gd, off * gd); gx.clearRect(-off, -off, w + off * 2, w + off * 2); // glow canvas is larger than the stage so the halo is never cut off
+  // layered colour, Apple style: one calm body in the theme colour, with dull cold and warm light pooling in from opposite sides
+  const mx = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k)), rg = (c, a) => `rgba(${c.join(",")},${a})`;
+  const grey = document.documentElement.classList.contains("greyday"), q = grey ? 0.45 : 1;
+  const sk = BLOB.sk || (BLOB.sk = (() => { const st = getComputedStyle(document.documentElement), v = n => (st.getPropertyValue(n).match(/\d+(\.\d+)?/g) || [60, 110, 180]).slice(0, 3).map(Number); return [v("--sky-top"), v("--sky-hor"), v("--cloud-lit"), v("--cloud-shade")]; })());
+  const sunA = DEV.time ? DEV_ALT[DEV.time] : sunAltitude(new Date(), state.place.lat, state.place.lon), nK = clamp((-sunA - 2) / 8, 0, 1), dK = clamp(1 - Math.abs(sunA - 1) / 7, 0, 1); /* night depth and dusk closeness from the sun itself, so overcast skies get them too */
+  const [sTop, sHor, cLit, cSh] = sk, body = mx(light ? mx(mx(cSh, cLit, 0.2), mx(sTop, [0, 0, 0], 0.45), 0.3) : mx(mx(cSh, cLit, 0.3), [255, 255, 255], 0.06), [4, 6, 12], nK * 0.45), /* darker at night; darker than a bright sky, a touch lighter than a dark one */ deep = (v => [Math.max(0, v - 8), Math.max(0, v - 3), Math.min(255, v + 8)])(Math.min(245, Math.round((body[0] * 0.3 + body[1] * 0.59 + body[2] * 0.11) + 55))); /* lines: a lighter, cool grey than the circle */ // the cloud colour, so the circle belongs to the sky; lines sit in a darker shade of it
+  let iw = 0, ic = 0; for (let i = 1; i < 24; i++) { if (R[i].temp > R[iw].temp) iw = i; if (R[i].temp < R[ic].temp) ic = i; }
+  const sway = 0.08 * Math.sin(t * 0.00018), aw = ang(iw / 24) + sway, ac = ang(ic / 24) - sway;
+  const cold = mx(body, [100, 140, 200], 0.3 * q), warm = mx(body, [206, 144, 112], 0.3 * q); // dull, not neon
+  const RC = w * 0.325, RB = RC + w * 0.05; // still circle: line ring radius, and the body that reaches a little past it
+  const circ = r => { gx.beginPath(); gx.arc(cx, cy, r, 0, Math.PI * 2); };
+  const ck = g.width + "|" + sk.join() + light; /* still layers are painted once into a cache, then copied each frame */
+  if (BLOB.ckey !== ck) { BLOB.ckey = ck; const hc0 = BLOB.cache || (BLOB.cache = document.createElement("canvas")); hc0.width = g.width; hc0.height = g.height; const hx = hc0.getContext("2d"); hx.setTransform(gd, 0, 0, gd, off * gd, off * gd);
+  { const hr = RB * 1.8, hg = hx.createRadialGradient(cx, cy, RB * 0.9, cx, cy, hr), hc = light ? mx(sTop, [0, 0, 0], 0.55) : [0, 2, 8]; /* dims the sky all around the blob so it sits in its own pocket */
+    for (let s = 0; s <= 8; s++) { const u = s / 8, e = Math.pow(1 - u, 1.5); hg.addColorStop(u, rg(hc, (light ? 0.26 : 0.36) * e)); }
+    hx.fillStyle = hg; hx.fillRect(cx - hr, cy - hr, hr * 2, hr * 2); }
+  }
+  gx.save(); gx.setTransform(1, 0, 0, 1, 0, 0); gx.drawImage(BLOB.cache, 0, 0); gx.restore();
+  gx.save(); circ(RB); gx.fillStyle = rg(body, 1); gx.fill(); gx.clip();
+  const pool = (c, a, d, k) => { // a wide, soft wash of colour from one side, drifting very slowly
+    const r = RC * (0.7 + 0.03 * Math.sin(t * 0.0002 + d)), px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r, rad = w * 0.46;
+    const rgd = gx.createRadialGradient(px, py, 0, px, py, rad); for (let s = 0; s <= 6; s++) { const u = s / 6, e = 1 - u * u * (3 - 2 * u); rgd.addColorStop(u, rg(c, k * e)); }
+    gx.fillStyle = rgd; gx.fillRect(cx - w, cy - w, w * 2, w * 2);
+  };
+  { // warped inside: long, squiggly bands in greys, white and near-black that slowly bend and slide, like the clouds stretched through it
+    gx.save(); circ(RB); gx.clip();
+    const L = c => Math.round(c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11), bl = L(body);
+    const wK = Math.max(clamp((sHor[0] - sHor[2]) / 70, 0, 1) * (grey ? 0.3 : 1), dK * 0.85); /* how golden it should be: from the horizon, and from the sun being near the horizon (works when overcast) */
+    const kT = Math.max(clamp((L(sTop) - 45) / 70, 0, 1), wK * 0.9) * (grey ? Math.max(0.3, dK * 0.6) : 0.7); /* overcast dusk still gets its warmth */ /* day and dusk: shades borrow the sky colours, night stays cool grey */
+    const g = v => { const cool = [Math.max(0, v - 10), Math.max(0, v - 4), Math.min(255, v + 10)]; if (!kT) return cool;
+      const src = v > bl ? mx(mx(sHor, sTop, 0.35 * (1 - wK)), [255, 196, 104], wK * 0.6) : mx(mx(sTop, [20, 30, 60], 0.15), mx(sHor, [150, 92, 60], 0.5), wK * 0.7), /* dusk: lights go golden, darks go warm amber-brown instead of blue */ ls = Math.max(1, L(src)), sc = src.map(x => Math.max(0, Math.min(255, Math.round(x * v / ls)))); /* same brightness, sky hue: lights lean to the horizon, darks to the deep sky */
+      return mx(cool, sc, kT); };
+    gx.fillStyle = rg(g(bl), 1); gx.fillRect(cx - RB, cy - RB, RB * 2, RB * 2); // neutral grey base, no blue
+    const cols = [g(Math.min(215, bl + 62)), g(Math.max(8, bl - 70)), g(Math.min(200, bl + 30)), g(Math.max(4, bl - 100)), g(Math.min(225, bl + 78)), g(Math.max(20, bl - 40))]; /* brights pulled down so they do not pop */
+    gx.lineCap = "round"; gx.lineJoin = "round";
+    cols.forEach((c, k) => {
+      const tt = t * 0.00009 * (1 + k * 0.17) + k * 1.9, rot = k * 0.52 + Math.sin(tt * 0.6) * 0.5, off = Math.sin(tt * 0.8 + k) * RB * 0.55;
+      const A = RB * (0.14 + 0.06 * Math.sin(tt * 1.3)), fq = (2.2 + (k % 3) * 0.7) / RB;
+      gx.save(); gx.translate(cx, cy); gx.rotate(rot); gx.beginPath();
+      for (let s = 0; s <= 40; s++) { const x = -RB * 1.3 + (RB * 2.6) * s / 40, y = off + A * Math.sin(x * fq + tt * 2.2) + A * 0.45 * Math.sin(x * fq * 2.3 - tt * 1.6 + k); s ? gx.lineTo(x, y) : gx.moveTo(x, y); }
+      gx.strokeStyle = rg(c, 0.9); gx.lineWidth = RB * (0.16 + 0.07 * ((k * 7) % 3)); gx.stroke(); gx.restore();
+    });
+    gx.restore();
+  }
+  { const vg = gx.createLinearGradient(cx, cy - RB, cx, cy + RB); /* stronger top-to-bottom shading: lit from above, deeper below */
+    vg.addColorStop(0, rg([255, 255, 255], light ? 0.16 : 0.12)); vg.addColorStop(0.45, rg([255, 255, 255], 0)); vg.addColorStop(0.6, rg([0, 0, 0], 0)); vg.addColorStop(1, rg([0, 0, 0], light ? 0.32 : 0.42));
+    gx.fillStyle = vg; gx.fillRect(cx - RB, cy - RB, RB * 2, RB * 2); }
+  gx.restore();
+  { // time spot: a soft glow that follows the pointer anywhere over the blob (and a little past it), coloured by that hour's temperature
+    let tx, ty; const lim = RB * 1.06;
+    if (BLOB.ptr) { tx = BLOB.ptr[0]; ty = BLOB.ptr[1]; const dd = Math.hypot(tx, ty); if (dd > lim) { tx *= lim / dd; ty *= lim / dd; } }
+    else { tx = 0; ty = 0; } // resting: sits in the middle
+    if (BLOB.spX == null) { BLOB.spX = tx; BLOB.spY = ty; }
+    BLOB.spX += (tx - BLOB.spX) * 0.35; BLOB.spY += (ty - BLOB.spY) * 0.35; // quick, smooth follow
+    const sa = Math.atan2(BLOB.spY, BLOB.spX), cf = (((sa + Math.PI / 2) / (2 * Math.PI)) % 1 + 1) % 1, f = BLOB.ptr ? ((((cf * 24 - (BLOB.h0 || 0)) % 24) + 24) % 24) / 24 : 0, k = rawK(f), /* clock face to forecast hour */ d = Math.min(1, Math.abs(k - 0.5) * 2), e = Math.pow(d, 1.2) * Math.min(1, BLOB.colK / 2 + 0.5);
+    const hh = R[Math.min(R.length - 1, Math.round(f * 24))], wetT = BLOB.ptr && hh ? clamp((chanceOf(hh) - 20) / 45, 0, 1) : 0; BLOB.wet = (BLOB.wet || 0) + (wetT - (BLOB.wet || 0)) * 0.12; /* eases in and out */
+    BLOB.spV = (BLOB.spV || 0) + ((BLOB.ptr ? 1 : 0) - (BLOB.spV || 0)) * 0.16; if (BLOB.spV < 0.01 && !BLOB.ptr) { BLOB.spX = BLOB.spY = 0; } /* only visible while hovering */
+    const ce = Math.min(1, Math.pow(d, 0.7) * 1.25); /* colour shows from mild temps up, not only at the extremes */
+    const Ls = c => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, dayK = clamp((Ls(sTop) - 45) / 70, 0, 1) * (grey ? 0.3 : 1), goldK = clamp((sHor[0] - sHor[2]) / 70, 0, 1) * (grey ? 0.3 : 1);
+    const blueK = clamp((sTop[2] - (sTop[0] + sTop[1]) / 2) / 80, 0, 1) * dayK; /* how blue the blob already is (clear day) */
+    const coldC = mx([92, 136, 206], [244, 248, 255], blueK), warmC = mx([255, 150, 16], [240, 84, 52], goldK); /* cold turns icy white on a blue blob; warm turns coral on a golden dusk blob, so both always stand out */
+    const neutral = mx([214, 222, 236], mx(sHor, [255, 255, 255], 0.5), dayK * 0.4);
+    const tint = mx(mx(neutral, k < 0.5 ? coldC : warmC, ce), light ? [108, 28, 226] : [124, 40, 248], BLOB.wet); /* calmer blue, richer amber and violet */ /* darker violet, a touch deeper on light themes */ /* deep, saturated blue / orange; full purple when rain or snow is likely */
+    const px = cx + BLOB.spX, py = cy + BLOB.spY, pr = RB * (BLOB.ptr ? 0.56 : 0.42), br = 0.9 + 0.1 * Math.sin(t * 0.002);
+    gx.save(); circ(RB * 1.14); gx.clip(); // may spill just past the blob's edge
+    const sg = gx.createRadialGradient(px, py, 0, px, py, pr);
+    for (let s = 0; s <= 6; s++) { const u = s / 6, a = Math.pow(1 - u, 1.6) * br; sg.addColorStop(u, rg(tint, a * 0.95 * BLOB.spV)); }
+    gx.fillStyle = sg; gx.fillRect(px - pr, py - pr, pr * 2, pr * 2); gx.restore();
+  }
+  if (BLOB.lxw !== l.width) { BLOB.lxw = l.width; lx.setTransform(ld, 0, 0, ld, 0, 0); lx.clearRect(0, 0, w, w); } // (no lines any more: clear once, not every frame)
+}
+function blobLoop() {
+  cancelAnimationFrame(BLOB.raf);
+  let last = 0;
+  const step = now => {
+    if (!BLOB.on) return;
+    const idle = document.hidden || window.dsOpen || scrollY > innerHeight;
+    if (idle) { BLOB.raf = setTimeout(() => requestAnimationFrame(step), 300); return; } // rests when not visible
+    BLOB.raf = requestAnimationFrame(step);
+    const busy = BLOB.ptr || (BLOB.spV || 0) > 0.01; if (now - last < (busy ? 33 : 60)) return; last = now; // 30 fps while you touch it, ~16 fps when it is just drifting
+    drawBlob(now);
+  };
+  BLOB.raf = requestAnimationFrame(step);
+}
+{ // drag around the blob to read any hour; let go to return to now. Tap the number to switch °F / °C.
+  const st = $("bvStage");
+  const pick = e => {
+    const r = st.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    if (Math.hypot(x, y) > r.width * 0.45) { if (BLOB.ptr) end(); return false; } // only reacts just around the blob
+    BLOB.ptr = [x, y]; // the glow follows the pointer itself
+    let a = Math.atan2(y, x) + Math.PI / 2; if (a < 0) a += Math.PI * 2;
+    const hc = Math.round(a / (Math.PI * 2) * 24) % 24, i = (hc - (BLOB.h0 || 0) + 24) % 24; // 24-hour clock face: midnight on top, noon at the bottom
+    if (i !== BLOB.scrub) { BLOB.scrub = i; blobMid(); placeRing(); }
+  };
+  st.addEventListener("pointerdown", e => { if (e.target.closest("button,.bv-temp")) return; if (pick(e) !== false) st.setPointerCapture(e.pointerId); });
+  st.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "mouse") pick(e); });
+  const end = () => { BLOB.scrub = null; BLOB.ptr = null; blobMid(); placeRing(); };
+  st.addEventListener("pointerup", e => { if (e.pointerType !== "mouse") end(); });
+  st.addEventListener("pointercancel", end); st.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") end(); });
+  $("bvTemp").addEventListener("click", () => { state.unit = state.unit === "C" ? "F" : "C"; store.set("gw_unit", state.unit); render(); });
+  $("bvLoc").onclick = () => openPicker();
+  $("bvBack").onclick = () => blobOn(false);
+  $("devBlob").onclick = () => blobOn(!BLOB.on);
+  addEventListener("resize", () => { if (BLOB.on) { shapeGlass(); drawBlob(performance.now()); } });
+  addEventListener("skychange", () => { BLOB.sk = null; BLOB.tones = null; }); // sky colours changed: the blob picks them up on the next frame
+  if (new URLSearchParams(location.search).has("blob") || store.get("gw_blob", true)) requestAnimationFrame(() => blobOn(true));
 }
