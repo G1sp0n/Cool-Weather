@@ -543,7 +543,6 @@ html.light .ds-chart .cur-l .v{stroke:rgba(255,255,255,.75)}
       <canvas class="bv-line" id="bvLine" aria-hidden="true"></canvas><div class="bv-hit" aria-hidden="true"></div><i class="bv-dot" id="bvDot" aria-hidden="true"></i><button class="bv-win" id="bvWin" type="button" aria-label="Switch between day and night hours"><span data-w="day"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg></span><span data-w="night"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8 8 0 0 1 9.4 4a8 8 0 1 0 10.6 10.6z" fill="currentColor"/></svg></span></button>
       <div class="bv-mid" id="bvMid"><div class="bv-card"><button class="bv-loc" id="bvLoc" hidden></button><span class="bv-cond" id="bvCond"></span><b class="bv-temp" id="bvTemp"></b><span class="bv-hl" id="bvHL"></span><span class="bv-rain" id="bvRain" hidden></span><span class="bv-time" id="bvTime">Now</span></div></div>
     </div>
-    <button class="bv-back" id="bvBack" type="button">Back to tiles</button>
   </section>
   <header class="head glass rise">
     <div class="head-top">
@@ -584,17 +583,17 @@ html.light .ds-chart .cur-l .v{stroke:rgba(255,255,255,.75)}
 </main>
 <!-- footer lives outside the grid, as one solid block that continues the Earth band (no gaps, no gradients to tear) -->
 <footer class="foot">
-  <button class="src" id="srcBtn" title="Tap to connect your WeatherNext 3 server">Sample data · Connect server</button>
-  <span>WeatherNext 3 by Google DeepMind. Experimental, not an official forecast.<br>Always follow alerts from your local weather service.</span>
+  <button class="src" id="srcBtn" title="Connect your WeatherNext 3 server">Sample data · Connect</button>
+  <span>WeatherNext 3 by Google DeepMind. Experimental, not an official forecast. Follow local weather alerts.</span>
   <span class="legal">Forecast data Copyright 2024-6 Google LLC, used under the <a href="https://storage.googleapis.com/weathernext-public/terms-of-use.pdf" target="_blank" rel="noopener">GDM Real-Time Weather Forecasting Experimental Data Terms of Use</a>; data older than 1 hour under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Modified by this app: resampled to hourly and local time, converted to °F/°C and in/mm, and combined into conditions and daily summaries. Not endorsed by Google.</span>
   <span class="credit" id="imgCredit">Earth imagery: NASA</span>
-  <button class="src dev-btn" id="devBtn" type="button">Developer sky preview</button>
+  <button class="src dev-btn" id="devBtn" type="button">Developer</button>
 </footer>
 <!-- day page: a glass sheet that rises from the bottom when you tap a day in the 15-day list -->
 <div class="dev glass" id="dev" hidden>
   <div class="dev-row" id="devKind"><button data-k="">Live</button><button data-k="clear">Clear</button><button data-k="partly">Partly</button><button data-k="cloud">Overcast</button><button data-k="fog">Fog</button><button data-k="drizzle">Drizzle</button><button data-k="rain">Rain</button><button data-k="snow">Snow</button></div>
   <div class="dev-row" id="devLabel"></div>
-  <div class="dev-row" id="devTime"><button data-t="">Real time</button><button data-t="day">Day</button><button data-t="dusk">Dusk</button><button data-t="night">Night</button><button id="devBlob">Blob test</button><button class="dev-x" id="devX" aria-label="Close developer preview">×</button></div>
+  <div class="dev-row" id="devTime"><button data-t="">Real time</button><button data-t="day">Day</button><button data-t="dusk">Dusk</button><button data-t="night">Night</button><button id="devBlob">Blob view</button><button class="dev-x" id="devX" aria-label="Close developer preview">×</button></div>
 </div>
 <div class="dsheet" id="dsheet" aria-hidden="true">
   <div class="ds-back" id="dsBack"></div>

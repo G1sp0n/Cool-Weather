@@ -100,7 +100,7 @@ async function load() {
     try { fc = await fetchReal(state.api, place); state.note = `Live · WeatherNext 3${fc.init ? " · run " + new Date(fc.init).toISOString().slice(11, 16) + " UTC" : ""}`; }
     catch (e) { state.note = e.message === "key" ? "Wrong family key · tap to fix" : "Server unreachable, showing sample data"; }
   }
-  if (!fc) { fc = sample(place); if (!state.api) state.note = "Sample data · Connect server"; }
+  if (!fc) { fc = sample(place); if (!state.api) state.note = "Sample data · Connect"; }
   state.fc = fc;
   render();
 }
@@ -1100,11 +1100,11 @@ function blobLoop() {
   st.addEventListener("pointercancel", end); st.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") end(); });
   $("bvTemp").addEventListener("click", () => { state.unit = state.unit === "C" ? "F" : "C"; store.set("gw_unit", state.unit); render(); });
   $("bvLoc").onclick = () => openPicker();
-  $("bvBack").onclick = () => blobOn(false);
+  // (no separate back button: the Developer menu switches views)
   $("bvWin").addEventListener("click", () => { BLOB.win = BLOB.win === "night" ? "day" : "night"; syncWin(); }); // swap the dial between day and night hours
   $("bvWin").addEventListener("pointerdown", e => e.stopPropagation()); // tapping the switch does not pick an hour
   $("devBlob").onclick = () => blobOn(!BLOB.on);
   addEventListener("resize", () => { if (BLOB.on) { shapeGlass(); drawBlob(performance.now()); } });
   addEventListener("skychange", () => { BLOB.sk = null; BLOB.tones = null; }); // sky colours changed: the blob picks them up on the next frame
-  if (new URLSearchParams(location.search).has("blob") || store.get("gw_blob", true)) requestAnimationFrame(() => blobOn(true));
+  if (new URLSearchParams(location.search).has("blob") || store.get("gw_blob", false)) requestAnimationFrame(() => blobOn(true));
 }
