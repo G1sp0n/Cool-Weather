@@ -78,7 +78,7 @@ export function apiUrl(base, path, q) {
 }
 export async function fetchReal(apiBase, place) {
   const url = apiUrl(apiBase, "/forecast", { lat: place.lat.toFixed(3), lon: place.lon.toFixed(3) });
-  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000); // runs in the background now, so a slow wake-up can still finish
   try {
     const r = await fetch(url, { signal: ctl.signal });
     if (r.status === 401) throw new Error("key");

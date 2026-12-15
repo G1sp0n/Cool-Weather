@@ -40,6 +40,9 @@
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{min-height:100%;color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased}
+/* like a native app: dragging a finger never highlights text, no long-press copy menu or link preview; text boxes still work */
+html{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,textarea,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 /* behind the page (what shows when you pull past the top or bottom on a phone): sky colour above, footer blue below */
 html{background:linear-gradient(180deg,var(--sky-hor,var(--page)) 0 50%,#081226 50% 100%),#081226} /* not "fixed": a fixed background repaints the whole page on every scroll step */
 /* the sky hands over seamlessly: the page continues from the sky's own horizon colour and eases into the page colour */
@@ -151,6 +154,9 @@ html.light .glass.flat{background:linear-gradient(165deg,rgba(255,255,255,.44),r
 .loc:hover{background:var(--soft-2)} .loc:active{transform:scale(.97)}
 .loc svg{flex:none;width:9px;height:9px;opacity:.7}
 .loc b{flex:none;width:8px;height:8px;border-radius:50%;background:#14ff5c;box-shadow:0 0 0 3px rgba(20,255,92,.22),0 0 10px rgba(20,255,92,.6)}
+.loc b{transition:background .3s,box-shadow .3s} /* server status: green = updated in the last 3 h, yellow = older, red = server off or unreachable */
+.loc b.warn{background:#ffd23f;box-shadow:0 0 0 3px rgba(255,210,63,.22),0 0 10px rgba(255,210,63,.6)}
+.loc b.off{background:#ff4d4d;box-shadow:0 0 0 3px rgba(255,77,77,.22),0 0 10px rgba(255,77,77,.6)}
 .loc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* ---------- hourly timetable: Normal / Rain / Wind ---------- */
@@ -161,6 +167,7 @@ html.light .glass.flat{background:linear-gradient(165deg,rgba(255,255,255,.44),r
 .seg{display:inline-flex;padding:3px;border-radius:99px;background:var(--soft)}
 .seg button{padding:4px 12px;border-radius:99px;font-size:13px;line-height:18px;font-weight:700;color:var(--fg-2);transition:background .2s,color .2s}
 .seg button.on{background:var(--on-bg);color:var(--on-fg)}
+.ic-seg button{padding:4px 13px}.ic-seg svg{display:block;width:18px;height:18px}
 .scroller{margin:0 calc(-1 * var(--pad));overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;
   -webkit-mask:linear-gradient(90deg,transparent 0,#000 12px,#000 calc(100% - 12px),transparent);mask:linear-gradient(90deg,transparent 0,#000 12px,#000 calc(100% - 12px),transparent)}
 .scroller::-webkit-scrollbar{display:none}
@@ -424,7 +431,7 @@ html.light .picker{color-scheme:dark;
   --g-shadow:0 18px 40px -20px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.18); color:var(--ink)}
 html.light .ds-back{background:rgba(220,230,240,.18)}
 .dsheet.on .ds-back{opacity:1}
-.ds-panel{position:absolute;left:50%;bottom:0;width:100%;height:calc(100vh - 44px);height:calc(100dvh - 44px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;
+.ds-panel{position:absolute;left:50%;bottom:0;width:100%;height:calc(100vh - 44px);height:calc(100dvh - 44px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:none;display:flex;flex-direction:column;
   border-radius:28px 28px 0 0;padding:6px var(--s5) calc(env(safe-area-inset-bottom) + var(--s5));
   transform:translate(-50%,calc(100% + 10vh + 80px));visibility:hidden;transition:transform .42s cubic-bezier(.2,.9,.25,1),visibility 0s linear .42s; /* fully below the screen (incl. shadow) and hidden when closed */
   -webkit-backdrop-filter:blur(26px) saturate(170%) brightness(var(--ds-b));backdrop-filter:blur(26px) saturate(170%) brightness(var(--ds-b));
@@ -440,7 +447,7 @@ html.light .ds-panel{--ds-b:.93;background:linear-gradient(165deg,rgba(222,231,2
 .ds-grab i{width:40px;height:5px;border-radius:5px;background:var(--fg-3);opacity:.6}
 .ds-x{position:absolute;top:14px;right:14px;width:44px;height:44px;border-radius:50%;font-size:22px;line-height:1;display:grid;place-items:center;color:var(--fg);z-index:3} /* same round glass button as the Earth explorer */
 /* day strip */
-.ds-strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:var(--s2) 60px var(--s4) 0;padding:4px;scroll-snap-type:x proximity;scroll-padding:4px;
+.ds-strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:var(--s2) 0 var(--s4);padding:4px;scroll-snap-type:x proximity;scroll-padding:4px;
   border-radius:18px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);background:rgba(255,255,255,.03);
   } /* outlined track: reads as something you can slide */
 html.light .ds-strip{box-shadow:inset 0 0 0 1px rgba(40,60,90,.16);background:rgba(255,255,255,.22)}
@@ -453,14 +460,19 @@ html.light .ds-strip{box-shadow:inset 0 0 0 1px rgba(40,60,90,.16);background:rg
 .ds-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--s3);margin-bottom:var(--s4);touch-action:pan-y}
 .ds-ic svg{width:44px;height:46px;display:block}
 .ds-t h3{font-family:var(--head);font-weight:900;font-size:26px;line-height:30px;letter-spacing:-.03em;color:var(--fg)}
-.ds-t span{font-size:13px;font-weight:600;color:var(--fg-2)}
+.ds-t span{display:block;font-size:13px;font-weight:600;color:var(--fg-2);white-space:nowrap} /* always: day name, then the date */
+.ds-panel{overflow-x:hidden} /* the next day waits just off the side, out of sight */
+.ds-panel>.ds-page{flex:1 1 auto;display:flex;flex-direction:column;will-change:transform}
+.ds-page>*{flex:none}
+.ds-panel>.ds-page.ds-ghost{position:absolute;pointer-events:none;visibility:hidden;margin:0} /* the day before and after, drawn in advance and waiting just off the side */
+.ic-seg{order:2;margin-left:auto} /* icon buttons on the right, easy to reach with your thumb */
 .ds-hl{display:flex;align-items:baseline;gap:10px;font-family:var(--num);font-size:38px;line-height:1;color:var(--fg)}
 .ds-hl small{font-size:.62em;color:var(--fg-3)}
 .ds-ctl{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);margin-bottom:var(--s2)}
 .ds-read{font-size:13px;font-weight:700;color:var(--fg-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .ds-read b{color:var(--fg)}
 .ds-panel>*{flex:none}
-.ds-panel>.ds-chart{flex:1 1 auto;min-height:max(340px,46vh)} /* the graph grows to fill whatever height is left, so the sheet is never half empty */
+.ds-page>.ds-chart{flex:1 1 auto;min-height:max(340px,46vh)} /* the graph grows to fill whatever height is left, so the sheet is never half empty */
 .ds-chart{position:relative;height:340px;margin:0 calc(-1 * var(--s2));touch-action:pan-y;cursor:crosshair}
 .ds-chart svg{display:block;width:100%;height:100%;overflow:visible}
 .ds-chart text{font:600 11px var(--body);fill:var(--fg-3)}
@@ -479,22 +491,22 @@ html.light .ds-strip button:not(.on):hover{background:rgba(255,255,255,.35)}
 .ds-stats i{font-style:normal;font-size:12px;font-weight:600;color:var(--fg-2)}
 .cond>span{display:block;white-space:nowrap} /* always exactly two lines */
 /* the graph sits in its own darker well, apart from the header and numbers */
-.ds-panel>.ds-chart{margin:0 0 var(--s3);border-radius:22px;background:rgba(0,0,0,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 0 0 1px rgba(255,255,255,.05)}
+.ds-page>.ds-chart{margin:0 0 var(--s3);border-radius:22px;background:rgba(0,0,0,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 0 0 1px rgba(255,255,255,.05)}
 @media(max-width:759px){
   /* phones: the sheet starts lower, Apple-style, with the page peeking above it */
   .ds-panel{height:calc(100dvh - env(safe-area-inset-top) - 64px)}
   /* the graph runs edge to edge of the screen, square corners, a bit shorter */
   /* no box on phones: the graph sits straight on the glass, with stronger lines and labels so it still reads */
-  .ds-panel>.ds-chart,html.light .ds-panel>.ds-chart{background:none !important;box-shadow:none !important}
+  .ds-page>.ds-chart,html.light .ds-page>.ds-chart{background:none !important;box-shadow:none !important}
   .ds-chart .gl{stroke:rgba(255,255,255,.2)} html.light .ds-chart .gl{stroke:rgba(30,48,76,.24)}
   .ds-chart text{fill:var(--fg-2)} html.light .ds-chart text{fill:rgba(40,56,80,.82)}
   .ds-chart .past{opacity:.13} html.light .ds-chart .past{opacity:.05}
   html:not(.light) .ds-stats div,html:not(.light) .ds-more>div{background:rgba(255,255,255,.04)}
   html.light .ds-stats div,html.light .ds-more>div{background:rgba(255,255,255,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 0 0 1px rgba(40,60,90,.05)}
-  .ds-panel>.ds-chart{margin-left:calc(-1 * var(--s5));margin-right:calc(-1 * var(--s5));border-radius:0;flex:0 0 auto;height:clamp(290px,43dvh,390px);min-height:0;
+  .ds-page>.ds-chart{margin-left:calc(-1 * var(--s5));margin-right:calc(-1 * var(--s5));border-radius:0;flex:0 0 auto;height:clamp(290px,43dvh,390px);min-height:0;
     box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 -1px 0 rgba(255,255,255,.05)}
 }
-html.light .ds-panel>.ds-chart{background:rgba(255,255,255,.42);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 0 0 1px rgba(40,60,90,.07)}
+html.light .ds-page>.ds-chart{background:rgba(255,255,255,.42);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 0 0 1px rgba(40,60,90,.07)}
 .ds-chart .past{fill:#000;opacity:.13} /* dark: hours already gone sit in shadow */
 html.light .ds-chart .past{fill:#1c2a40;opacity:.045}
 .ds-chart .cur-l .v{font-size:24px;font-weight:800;paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:3px}
@@ -559,7 +571,7 @@ html.light .ds-chart .cur-l .v{stroke:rgba(255,255,255,.75)}
     <div class="head-hours">
       <p class="summary" id="summary"></p>
       <div class="tile-head" style="margin-bottom:var(--s2)">
-        <div class="seg" id="hrSeg" role="tablist" aria-label="Timetable view"><button data-m="normal" role="tab">Normal</button><button data-m="rain" role="tab">Rain</button><button data-m="wind" role="tab">Wind</button></div>
+        <div class="seg ic-seg" id="hrSeg" role="tablist" aria-label="Timetable view"><button data-m="normal" role="tab" aria-label="Temperature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.8 4.6a2.2 2.2 0 0 1 4.4 0v8.9a4.4 4.4 0 1 1-4.4 0z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="17" r="2.1" fill="currentColor"/><path d="M12 9.5V15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button data-m="rain" role="tab" aria-label="Rain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2C9.6 7 6.6 10.1 6.6 13.9a5.4 5.4 0 0 0 10.8 0C17.4 10.1 14.4 7 12 3.2z" fill="currentColor"/></svg></button><button data-m="wind" role="tab" aria-label="Wind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11a2.6 2.6 0 1 0-2.6-2.6M3 13h15.2a2.8 2.8 0 1 1-2.8 2.8M3 17h6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
         <span class="label" id="hrsNote">Next 48 h</span>
       </div>
       <div class="scroller"><div class="hours" id="hours"></div></div>
@@ -599,20 +611,21 @@ html.light .ds-chart .cur-l .v{stroke:rgba(255,255,255,.75)}
   <div class="ds-back" id="dsBack"></div>
   <section class="ds-panel glass" id="dsPanel" role="dialog" aria-modal="true" aria-labelledby="dsTitle">
     <div class="ds-grab" id="dsGrab"><i></i></div>
-    <button class="ds-x glass" id="dsX" aria-label="Close">×</button>
     <div class="ds-strip" id="dsStrip" role="tablist" aria-label="Days"></div>
+    <div class="ds-page" id="dsPage"><!-- one day; slides sideways as a single piece -->
     <div class="ds-head" id="dsHead">
       <div class="ds-ic" id="dsIc"></div>
       <div class="ds-t"><h3 id="dsTitle"></h3><span id="dsCond"></span></div>
       <div class="ds-hl" id="dsHL"></div>
     </div>
     <div class="ds-ctl">
-      <div class="seg" id="dsSeg" role="tablist" aria-label="Chart"><button data-m="temp" role="tab">Temp</button><button data-m="rain" role="tab">Rain</button><button data-m="wind" role="tab">Wind</button></div>
       <span class="ds-read" id="dsRead" aria-live="polite"></span>
+      <div class="seg ic-seg" id="dsSeg" role="tablist" aria-label="Chart"><button data-m="temp" role="tab" aria-label="Temperature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.8 4.6a2.2 2.2 0 0 1 4.4 0v8.9a4.4 4.4 0 1 1-4.4 0z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="17" r="2.1" fill="currentColor"/><path d="M12 9.5V15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button data-m="rain" role="tab" aria-label="Rain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2C9.6 7 6.6 10.1 6.6 13.9a5.4 5.4 0 0 0 10.8 0C17.4 10.1 14.4 7 12 3.2z" fill="currentColor"/></svg></button><button data-m="wind" role="tab" aria-label="Wind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11a2.6 2.6 0 1 0-2.6-2.6M3 13h15.2a2.8 2.8 0 1 1-2.8 2.8M3 17h6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     </div>
     <div class="ds-chart" id="dsChart"></div>
     <div class="ds-stats" id="dsStats"></div>
     <div class="ds-more" id="dsMore"></div>
+    </div>
   </section>
 </div>
 

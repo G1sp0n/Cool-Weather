@@ -85,7 +85,7 @@ function icon(k, night) {
   const body = {
     clear: sun, partly: `<g transform="translate(-3 -4) scale(.85)">${sun}</g>${cloud(2, 2)}`,
     cloud: cloud(-4, -3, "--ic-cl2") + cloud(2, 1), drizzle: cloud(0, -3) + drops(2), rain: cloud(0, -3, "--ic-cl2") + drops(3),
-    snow: cloud(0, -3) + `<g style="fill:var(--ic-rn)"><circle cx="13" cy="32" r="1.9"/><circle cx="18" cy="34.5" r="1.9"/><circle cx="23" cy="32" r="1.9"/></g>`,
+    snow: `<g style="stroke:var(--ic-cl2)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none">${[0, 60, 120, 180, 240, 300].map(a => `<g transform="rotate(${a} 18 19)"><line x1="18" y1="19" x2="18" y2="7.5"/><path d="M14.6 10.2 18 13l3.4-2.8"/></g>`).join("")}</g>`, // just a flake, so it never looks like rain
     fog: `<g style="stroke:var(--ic-cl2)" stroke-width="2.6" stroke-linecap="round"><line x1="6" y1="14" x2="30" y2="14"/><line x1="9" y1="20" x2="27" y2="20"/><line x1="6" y1="26" x2="30" y2="26"/></g>`
   }[k];
   return `<svg viewBox="0 0 36 38" aria-hidden="true">${body}</svg>`;
@@ -93,15 +93,77 @@ function icon(k, night) {
 const sunIcon = up => `<svg viewBox="0 0 36 38" aria-hidden="true"><defs><clipPath id="sky${up ? "U" : "D"}"><rect x="0" y="0" width="36" height="25"/></clipPath></defs><circle cx="18" cy="26" r="8.5" fill="#FFB04A" clip-path="url(#sky${up ? "U" : "D"})"/><rect x="5" y="25" width="26" height="2.4" rx="1.2" style="fill:var(--ic-line)" opacity=".9"/></svg>`; // same for rise and set: a sun half under the horizon
 
 // ---------- data loading ----------
+// The last live forecast for each place is saved on the device, so the app opens straight to it
+// and updates in the background instead of waiting for the server.
+const fcKey = p => `gw_fc:${p.lat.toFixed(2)},${p.lon.toFixed(2)}`;
+const liveNote = fc => `Live · WeatherNext 3${fc.init ? " · run " + new Date(fc.init).toISOString().slice(11, 16) + " UTC" : ""}`;
+function savedFc(place) {
+  const s = store.get(fcKey(place), null);
+  if (!s || !Array.isArray(s.hourly)) return null;
+  const cut = Date.now() - 36e5, all = [...(s.past || []), ...s.hourly];
+  const hourly = all.filter(h => h.t >= cut);
+  if (hourly.length < 24) return null; // too old to be useful
+  return { ...s, hourly, past: all.filter(h => h.t < cut).slice(-72) };
+}
+function saveFc(place, fc) {
+  const key = fcKey(place), keys = store.get("gw_fc_keys", []).filter(k => k !== key);
+  keys.unshift(key);
+  for (const old of keys.splice(6)) { try { localStorage.removeItem(old); } catch {} } // keep the 6 most recent places
+  store.set("gw_fc_keys", keys);
+  store.set(key, { source: fc.source, init: fc.init, hourly: fc.hourly, past: fc.past, savedAt: Date.now() });
+}
+let lastLoad = 0;
+// the dot next to the place name shows the server: green = got a forecast in the last 3 hours,
+// yellow = the newest one we have is 3+ hours old, red = no server connected, or it can't be reached
+function srvDot() {
+  const b = $("locBtn").querySelector("b"), age = Date.now() - (state.okAt || 0);
+  const s = !state.api || state.srvFail ? "off" : age >= 3 * 36e5 ? "warn" : "ok";
+  b.className = s === "ok" ? "" : s;
+  const mins = Math.round(age / 60000), ago = mins < 60 ? `${mins} min` : `${Math.round(mins / 60)} h`;
+  $("locBtn").title = s === "off" ? (state.api ? "Server unreachable" : "No server connected") : `Forecast updated ${ago} ago`;
+}
+setInterval(srvDot, 60000);
+// iPhone app only: hand the home and lock screen widgets your server link, units, your own place
+// and the latest live forecast for it. Only sends when something changed. Does nothing in a normal browser.
+let widgetSig = "";
+function syncWidget() {
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.widget;
+  if (!h) return;
+  const p = state.user, fc = state.fc && state.fc.source === "real" && same(state.place, p) ? state.fc : null;
+  const sig = [state.api, state.unit, p.name, p.lat, p.lon, fc ? fc.init + ":" + fc.hourly[0].t : ""].join("|");
+  if (sig === widgetSig) return;
+  widgetSig = sig;
+  const pick = x => ({ t: x.t, temp: x.temp, rain: x.rain || 0, cloud: x.cloud || 0, low: x.low || 0, dew: x.dew ?? x.temp - 5 });
+  try {
+    h.postMessage({
+      api: state.api || "", unit: state.unit,
+      place: { name: p.name || "My location", lat: p.lat, lon: p.lon, tz: p.tz || null },
+      hours: fc ? [...(fc.past || []).slice(-24), ...fc.hourly.slice(0, 48)].map(pick) : null
+    });
+  } catch (e) {}
+}
 async function load() {
-  const place = state.place;
-  let fc = null;
-  if (state.api) {
-    try { fc = await fetchReal(state.api, place); state.note = `Live · WeatherNext 3${fc.init ? " · run " + new Date(fc.init).toISOString().slice(11, 16) + " UTC" : ""}`; }
-    catch (e) { state.note = e.message === "key" ? "Wrong family key · tap to fix" : "Server unreachable, showing sample data"; }
+  const place = state.place, key = fcKey(place);
+  lastLoad = Date.now();
+  // 1. draw right away: saved live forecast if we have one, otherwise sample data
+  if (!state.fc || state.fcKey !== key) {
+    const saved = state.api && savedFc(place);
+    state.fc = saved || sample(place); state.fcKey = key; state.okAt = saved ? saved.savedAt : 0;
+    state.note = !state.api ? "Sample data · Connect" : saved ? liveNote(saved) + " · updating…" : "Loading live forecast…";
+    render();
   }
-  if (!fc) { fc = sample(place); if (!state.api) state.note = "Sample data · Connect"; }
-  state.fc = fc;
+  if (!state.api) return;
+  // 2. then fetch the newest forecast quietly
+  try {
+    const fc = await fetchReal(state.api, place);
+    if (fcKey(state.place) !== key) return; // the user picked another place meanwhile
+    saveFc(place, fc);
+    state.fc = fc; state.note = liveNote(fc); state.okAt = Date.now(); state.srvFail = false;
+  } catch (e) {
+    if (fcKey(state.place) !== key) return;
+    const saved = state.fc.source === "real"; state.srvFail = true;
+    state.note = e.message === "key" ? "Wrong family key · tap to fix" : saved ? "Offline · showing saved forecast" : "Server unreachable, showing sample data";
+  }
   render();
 }
 
@@ -177,6 +239,8 @@ function render() {
   if (BLOB && BLOB.on) renderBlob(); // (var: safe to read before the blob code below has run)
 
   $("srcBtn").textContent = state.note;
+  srvDot();
+  syncWidget();
 
   // background scene follows the real sun + weather
   const sAlt = DEV.time ? DEV_ALT[DEV.time] : sunAltitude(new Date(), place.lat, place.lon), rh = humidity(now);
@@ -230,12 +294,12 @@ function renderHours() {
   if (di) $("hrBack").onclick = () => selectDay(0);
 
   if (mode === "rain") {
-    const max = Math.max(1, ...R.map(h => h.rain90));
+    const max = Math.max(1, ...R.map(h => h.rain)); // best guess only: bars scale to the most likely amount
     const amt = mm => state.unit === "C" ? (mm < 0.05 ? "0" : mm.toFixed(1)) : (mm / 25.4 < 0.005 ? "0" : (mm / 25.4).toFixed(2));
     R.forEach((h, i) => {
       const c = chanceOf(h);
       items.push(`<div class="hr ${i === 0 && di === 0 ? "now" : ""}">${lbl(h, i)}
-        <span class="col"><i class="wet" style="height:${Math.max(2, h.rain90 / max * 100).toFixed(1)}%"></i><i style="height:${(c ? Math.max(4, h.rain / max * 100) : 0).toFixed(1)}%;opacity:${(0.45 + c / 180).toFixed(2)}"></i></span>
+        <span class="col"><i style="height:${(c ? Math.max(4, h.rain / max * 100) : 0).toFixed(1)}%;opacity:${(0.45 + c / 180).toFixed(2)}"></i></span>
         <span class="p">${c}%</span><span class="t sm">${amt(h.rain)}</span></div>`);
     });
   } else if (mode === "wind") {
@@ -345,7 +409,7 @@ async function preview(pl) {
     $("pcTemp").textContent = T(h.temp) + "°"; $("pcTemp").style.color = tempColors(h.temp)[1];
     $("pkCard").classList.add("on");
   };
-  show(sample(pl));
+  show((state.api && savedFc(pl)) || sample(pl));
   if (state.api) { try { show(await fetchReal(state.api, pl)); } catch (e) {} }
 }
 const hideCard = () => { pending = null; $("pkCard").classList.remove("on"); };
@@ -388,7 +452,7 @@ $("srcBtn").onclick = () => {
   let key = new URLSearchParams(v.split("?")[1] || "").get("key") || "";
   if (base && !key) { const k = prompt("Family key (leave empty if your server has none):", k0); if (k === null) return; key = k.trim(); }
   state.api = base ? base + (key ? "?key=" + encodeURIComponent(key) : "") : "";
-  store.set("gw_api", state.api); AIR.clear(); load();
+  store.set("gw_api", state.api); AIR.clear(); state.fc = null; load();
 };
 // family link: opening the site as …/?server=URL&key=KEY saves both, so family members just tap a link once
 {
@@ -473,6 +537,8 @@ $("chips").onclick = e => {
 
 load();
 setInterval(load, 10 * 60000);   // refresh forecast
+// timers pause while the phone is locked or the app is in the background, so catch up on return
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastLoad > 5 * 60000) { load(); render(); } });
 setInterval(render, 5 * 60000);  // keep sun / sky in step with real time
 
 let earthLoading = null;
@@ -546,6 +612,7 @@ function dsHours() {
 }
 function openDay(i) {
   DS.day = i; DS.open = true; window.dsOpen = true; DS.scrub = null; scene.pause(true); // clouds freeze in place behind the blur (nothing redraws, so the heavy blur stays cheap)
+  slAbort(); // clear any half-finished day slide
   const sh = $("dsheet"); sh.classList.add("on"); sh.setAttribute("aria-hidden", "false");
   document.documentElement.style.overflow = "hidden";
   renderDay(true);
@@ -557,13 +624,20 @@ function closeDay() {
 function renderDay(scrollStrip) {
   if (!state.fc) return;
   const { place, D, base, d, R } = dsHours();
-  // strip
-  $("dsStrip").innerHTML = D.map((x, j) => { const i = j - base; return `<button role="tab" class="${i === DS.day ? "on" : ""}${i < 0 ? " past" : ""}" aria-selected="${i === DS.day}" data-i="${i}"><span>${i === 0 ? "Now" : i === -1 ? "Pre" : wdShort.format(new Date(x.date))}</span><b>${new Date(x.date).getUTCDate()}</b></button>`; }).join("");
-  if (scrollStrip) { const b = $("dsStrip").children[base + DS.day]; b && b.scrollIntoView({ inline: "center", block: "nearest" }); }
+  // strip: built only when the list of days changes; otherwise just the highlight moves (fast, and the bar never blinks)
+  const sig = D.map(x => x.date).join(",") + "|" + base;
+  if (!SL.building) {
+    if ($("dsStrip")._sig !== sig) {
+      $("dsStrip").innerHTML = D.map((x, j) => { const i = j - base; return `<button role="tab" class="${i < 0 ? "past" : ""}" data-i="${i}"><span>${i === 0 ? "Now" : i === -1 ? "Pre" : wdShort.format(new Date(x.date))}</span><b>${new Date(x.date).getUTCDate()}</b></button>`; }).join("");
+      $("dsStrip")._sig = sig;
+    }
+    stripMark(DS.day, scrollStrip ? "auto" : null);
+  }
   // head
-  $("dsIc").innerHTML = icon(d.cond, false);
-  $("dsTitle").textContent = DS.day === 0 ? "Today" : DS.day === -1 ? "Yesterday" : fullDate.format(new Date(d.date));
-  $("dsCond").textContent = LABEL[d.cond][0] + (d.pop ? ` · ${d.pop}% rain` : "");
+  $("dsIc").innerHTML = icon(d.cond, false); $("dsIc").title = LABEL[d.cond][0];
+  // same two lines every day: the day's name, then the date
+  $("dsTitle").textContent = DS.day === 0 ? "Today" : DS.day === -1 ? "Yesterday" : wdLong.format(new Date(d.date));
+  $("dsCond").textContent = monthDay.format(new Date(d.date));
   $("dsHL").innerHTML = `${T(d.hi)}°<small>${T(d.lo)}°</small>`;
   document.querySelectorAll("#dsSeg button").forEach(b => { const on = b.dataset.m === DS.mode; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
   drawDayChart(R, place);
@@ -588,6 +662,7 @@ function renderDay(scrollStrip) {
   $("dsStats").innerHTML = stats.map(([l, v, s]) => `<div><span>${l}</span><b>${v}</b><i>${s}</i></div>`).join("");
   readOut(R, place, DS.scrub);
   renderMore(R, place);
+  slSchedule(); // get the day before and after ready for a swipe
 }
 // ---------- UV + air quality ----------
 // WeatherNext 3 has no UV or air-quality fields, so UV is worked out from sun height + cloud cover,
@@ -654,9 +729,11 @@ function renderMore(R, place) {
   $("dsMore").innerHTML = uvCard + aqCard;
 }
 const wdShort = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+const wdLong = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" });
+const monthDay = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 function readOut(R, place, i) {
   const h = i == null ? null : R[i];
-  if (!h) { $("dsRead").innerHTML = "Drag across the chart"; return; }
+  if (!h) { $("dsRead").innerHTML = ""; return; }
   const t = `<b>${hourLbl(place, h.t)}</b> · `;
   $("dsRead").innerHTML = DS.mode === "temp" ? `${t}${T(h.temp)}° <span style="opacity:.7">(${T(h.temp10)}–${T(h.temp90)}°)</span>`
     : DS.mode === "rain" ? `${t}${chanceOf(h)}% · ${rainAmt(h.rain)} ${rainU()}`
@@ -699,8 +776,15 @@ function moveCursor(j) {
 }
 function drawDayChart(R, place) {
   const box = $("dsChart"), W = Math.max(280, box.clientWidth), Hh = box.clientHeight || 230;
-  const L = 34, Rr = 10, Tp = DS.mode === "rain" ? 14 : 50, B = 38, cw = W - L - Rr, ch = Hh - Tp - B, n = R.length;
-  const xOf = i => L + (n <= 1 ? cw / 2 : i / (n - 1) * cw);
+  // left margin fits the widest axis label (e.g. "100%" or "-12°"), so labels never poke out of the chart
+  const axisW = s => s.length * 6.6;
+  const widest = DS.mode === "rain" ? axisW("100%") : DS.mode === "temp" ? Math.max(...[...R.map(h => h.temp10), ...R.map(h => h.temp90)].map(v => axisW(`${T(v)}°`))) : axisW(String(windFmt(Math.max(...R.map(h => h.wind)) * 1.25 + 0.5)[0]));
+  const L = Math.max(30, Math.ceil(widest) + 12), Rr = 10, Tp = DS.mode === "rain" ? 14 : 50, B = 38, cw = W - L - Rr, ch = Hh - Tp - B, n = R.length;
+  // x comes from the hour of the day, not the point's position in the list, so every day has the same spacing
+  // (a short day, like the last one in the forecast, no longer stretches across the whole width)
+  const ld0 = local(place, R[0].t), dayStart = Date.UTC(ld0.getUTCFullYear(), ld0.getUTCMonth(), ld0.getUTCDate()) - tzOffsetMin(place, new Date(R[0].t)) * 60000;
+  const hrs = R.map(h => (h.t - dayStart) / 36e5), span = Math.max(23, ...hrs);
+  const xOf = i => L + Math.max(0, Math.min(1, hrs[i] / span)) * cw;
   let grid = "", body = "", top = "", yOf, ticks;
   const xl = R.map((h, i) => [h, i]).filter(([h]) => local(place, h.t).getUTCHours() % 6 === 0).map(([h, i]) => `<text x="${xOf(i)}" y="${Hh - 12}" text-anchor="middle">${hourLbl(place, h.t)}</text>`).join("");
   if (DS.mode === "temp") {
@@ -713,12 +797,17 @@ function drawDayChart(R, place) {
     body = `<defs><linearGradient id="dsg" gradientUnits="userSpaceOnUse" x1="0" y1="${Tp}" x2="0" y2="${Tp + ch}">${gs}</linearGradient></defs>
       <path d="${band}" fill="url(#dsg)" opacity=".22"/><path d="${line}" fill="none" stroke="url(#dsg)" stroke-width="3.2" stroke-linecap="round"/>`;
     const hiI = R.reduce((a, h, i) => h.temp > R[a].temp ? i : a, 0), loI = R.reduce((a, h, i) => h.temp < R[a].temp ? i : a, 0);
-    for (const [i, lab, dy] of [[hiI, "H", -10], [loI, "L", 18]]) body += `<g data-i="${i}" class="ex${DS.scrub != null && Math.abs(i - DS.scrub) <= 3 ? " off" : ""}"><circle cx="${xOf(i)}" cy="${yOf(R[i].temp)}" r="4" fill="${rgb(appleAt(R[i].temp))}" stroke="var(--fg)" stroke-width="1.5"/><text x="${xOf(i)}" y="${yOf(R[i].temp) + dy}" text-anchor="middle" style="fill:var(--fg);font-weight:800">${lab} ${T(R[i].temp)}°</text></g>`;
-    R.forEach((h, i) => { if (local(place, h.t).getUTCHours() % 3 === 0) { const k = condition(h), s = k === "clear" ? 30 : 24; top += icon(k, sunAltitude(new Date(h.t), place.lat, place.lon) < -0.8).replace("<svg ", `<svg x="${(xOf(i) - s / 2).toFixed(1)}" y="${(24 - s * 0.53).toFixed(1)}" width="${s}" height="${(s * 38 / 36).toFixed(1)}" `); } });
+    for (const [i, lab, dy] of [[hiI, "H", -10], [loI, "L", 18]]) { // labels near the start or end of the day are pulled in, so they keep clear of the edge
+      const x = xOf(i), txt = `${lab} ${T(R[i].temp)}°`, half = txt.length * 3.9 + 2;
+      const tx = Math.max(L + half + 6, Math.min(W - Rr - 3 - half, x)); // a bit more room on the left, a bit less on the right
+      body += `<g data-i="${i}" class="ex${DS.scrub != null && Math.abs(i - DS.scrub) <= 3 ? " off" : ""}"><circle cx="${x}" cy="${yOf(R[i].temp)}" r="4" fill="${rgb(appleAt(R[i].temp))}" stroke="var(--fg)" stroke-width="1.5"/><text x="${tx.toFixed(1)}" y="${yOf(R[i].temp) + dy}" text-anchor="middle" style="fill:var(--fg);font-weight:800">${txt}</text></g>`;
+    }
+    // one icon every 3 hours, all the same size; the sun is drawn left of centre in its icon, so nudge it to line up with the others
+    R.forEach((h, i) => { if (local(place, h.t).getUTCHours() % 3 === 0) { const k = condition(h), nt = sunAltitude(new Date(h.t), place.lat, place.lon) < -0.8, s = 26, dx = k === "clear" && !nt ? s * 3 / 36 : 0; top += icon(k, nt).replace("<svg ", `<svg x="${(xOf(i) - s / 2 + dx).toFixed(1)}" y="${(24 - s * 0.53).toFixed(1)}" width="${s}" height="${(s * 38 / 36).toFixed(1)}" `); } });
     grid = ticks.map(v => `<line class="gl" x1="${L}" x2="${W - Rr}" y1="${yOf(v)}" y2="${yOf(v)}"/><text x="${L - 6}" y="${yOf(v) + 4}" text-anchor="end">${T(v)}°</text>`).join("");
   } else if (DS.mode === "rain") {
     yOf = v => Tp + (1 - v / 100) * ch; ticks = [0, 50, 100];
-    const bw = Math.max(3, cw / n * 0.62), mx = Math.max(0.5, ...R.map(h => h.rain90));
+    const bw = Math.max(3, cw / Math.max(24, n) * 0.62), mx = Math.max(0.5, ...R.map(h => h.rain90));
     R.forEach((h, i) => {
       const c = chanceOf(h), x = xOf(i) - bw / 2;
       body += `<rect x="${x}" y="${yOf(100)}" width="${bw}" height="${ch}" rx="${bw / 2}" style="fill:var(--soft)"/>`;
@@ -739,66 +828,197 @@ function drawDayChart(R, place) {
   // "now" marker on today
   let now = "";
   if (DS.day === 0) { const i = R.findIndex(h => h.t > Date.now()) - 1; if (i >= 0) now = (i > 0 ? (() => { const r = parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, x = xOf(i).toFixed(1); return `<path class="past" d="M${x} 0H${r}A${r} ${r} 0 0 0 0 ${r}V${Hh - r}A${r} ${r} 0 0 0 ${r} ${Hh}H${x}Z"/>`; })() + (xOf(i) - L > 54 ? `<text class="past-t" x="${L + 6}" y="${Tp + 12}">Earlier</text>` : "") : "") + `<line x1="${xOf(i)}" x2="${xOf(i)}" y1="${Tp}" y2="${Tp + ch}" stroke="var(--fg-3)" stroke-dasharray="2 3"/>`; } // hours that already happened get a soft shade
-  const geo = { L, cw, n, xOf, yOf, Tp, ch, W, R, place }; box._geo = geo;
+  const geo = { L, cw, n, xOf, yOf, Tp, ch, W, R, place, hrs, span }; box._geo = geo;
   const cur = curSVG(geo, DS.scrub);
   box.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}" role="img" aria-label="${DS.mode} chart">${grid}${now.split("<line")[0]}${body}${now.includes("<line") ? "<line" + now.split("<line").slice(1).join("<line") : ""}${top}${xl}<g id="dsCur">${cur}</g></svg><div class="cur-tip" aria-hidden="true"></div>`;
   placeTip(box, geo, DS.scrub);
 }
 // interactions
 
-$("dsBack").onclick = closeDay; $("dsX").onclick = closeDay;
+$("dsBack").onclick = closeDay;
+// changing day works like a slider: the days sit side by side and move together with your finger.
+// The day before and the day after are drawn in advance (a moment after the sheet settles) and wait just off
+// the side, so a swipe only moves things; nothing is drawn while your finger is down.
+const DS_GAP = 28; // space between two days while they slide
+const SL = { pre: new Map(), from: 0, to: null, x: 0, anim: 0, busy: false, building: false, dirty: true, timer: 0, pending: null };
+const dsCan = n => { const { D, base } = dsHours(); return n >= -base && n < D.length - base; };
+const dsW = () => $("dsPage").offsetWidth + DS_GAP;
+// moves the highlight in the date bar and slides the bar sideways to it. Only the bar scrolls (never the page),
+// so it works even when the bar is scrolled out of sight.
+function stripMark(n, behavior) {
+  const strip = $("dsStrip");
+  for (const b of strip.children) { const on = +b.dataset.i === n; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); }
+  const b = strip.querySelector("button.on");
+  if (b && behavior) strip.scrollTo({ left: Math.max(0, b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2), behavior });
+}
+function slSchedule() { // called after every redraw of the sheet: neighbours are out of date, redraw them when things are calm
+  if (SL.building) return;
+  SL.dirty = true; clearTimeout(SL.timer);
+  SL.timer = setTimeout(() => { if (!DS.open) return; if (SL.busy) return slSchedule(); slBuild(); }, 60);
+}
+function slBuild(only) { // only = draw just that one day (a tap or a very quick swipe); otherwise both neighbours. Draws into the real page one at a time and keeps a copy of each; all in one go, so nothing flashes
+  const page = $("dsPage"), panel = $("dsPanel"), cur = DS.day, scrub = DS.scrub, top = panel.scrollTop;
+  for (const g of SL.pre.values()) g.remove();
+  SL.pre.clear(); SL.building = true;
+  try {
+    for (const n of only != null ? [only] : [cur - 1, cur + 1]) {
+      if (!dsCan(n)) continue;
+      DS.day = n; DS.scrub = null; renderDay(false);
+      const g = page.cloneNode(true);
+      g.removeAttribute("id"); g.classList.add("ds-ghost"); g.setAttribute("aria-hidden", "true"); g.inert = true;
+      g.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+      SL.pre.set(n, g);
+    }
+    DS.day = cur; DS.scrub = scrub; renderDay(false);
+  } finally { SL.building = false; }
+  const box = { left: page.offsetLeft + "px", top: page.offsetTop + "px", width: page.offsetWidth + "px", height: page.offsetHeight + "px" };
+  for (const g of SL.pre.values()) { Object.assign(g.style, box); panel.appendChild(g); }
+  panel.scrollTop = top; if (only == null) SL.dirty = false; // after a one-day draw the other side still needs drawing
+}
+function slPlace(tr) { // real page at x, the waiting day one page-width beside it
+  const page = $("dsPage"), w = dsW(), g = SL.to == null ? null : SL.pre.get(SL.to), s = SL.to > SL.from ? 1 : -1;
+  page.style.transition = tr || "none"; page.style.transform = `translate3d(${SL.x.toFixed(1)}px,0,0)`;
+  if (g) { g.style.transition = tr || "none"; g.style.transform = `translate3d(${(SL.x + s * w).toFixed(1)}px,0,0)`; }
+}
+function slTarget(n) { // which day shows beside the current one (null = none, just stretch)
+  if (n === SL.to) return;
+  if (n != null && (SL.dirty || !SL.pre.has(n))) slBuild(n); // not ready yet (a tap, or a very quick second swipe): draw just that day
+  for (const [k, g] of SL.pre) g.style.visibility = k === n ? "visible" : "hidden";
+  SL.to = n != null && SL.pre.has(n) ? n : null;
+  slPlace(); // put it beside the page before it shows, so it never flashes on top
+}
+function slAbort() { // stop any slide at once and put everything back, no animation
+  SL.anim++; SL.pending = null; SL.busy = false; SL.to = null; SL.x = 0;
+  const page = $("dsPage"); page.style.transition = ""; page.style.transform = "";
+  for (const g of SL.pre.values()) { g.style.transition = "none"; g.style.visibility = "hidden"; }
+}
+function slStart() {
+  if (SL.pending) SL.pending(); // a slide was still finishing: finish it right now
+  SL.anim++; SL.busy = true; SL.from = DS.day; SL.to = null; SL.x = 0;
+}
+function slFinish(commit, speed) { // speed in px/ms, so the slide carries on at the finger's pace
+  const id = ++SL.anim, w = dsW(), s = SL.to > SL.from ? 1 : -1;
+  commit = commit && SL.to != null;
+  const end = commit ? -s * w : 0, dist = Math.abs(end - SL.x);
+  const dur = Math.max(0.16, Math.min(0.3, dist / Math.max(1.6, Math.abs(speed || 0)) / 1000 * 1.4));
+  if (commit && SL.to != null) stripMark(SL.to, "smooth"); // the date bar moves together with the slide, not after it
+  SL.x = end; slPlace(`transform ${dur.toFixed(3)}s cubic-bezier(.22,.8,.3,1)`);
+  const to = SL.to;
+  SL.pending = () => {
+    SL.pending = null;
+    // the copy now fills the screen; swap the real page to that day underneath it (looks identical), then put it back in place
+    if (commit) { DS.day = to; DS.scrub = null; renderDay(false); }
+    slAbort();
+
+  };
+  setTimeout(() => { if (id === SL.anim && SL.pending) SL.pending(); }, dur * 1000 + 20);
+}
+function goDay(n) { // tap on the date bar or arrow keys: the bar highlight moves at once and the slide starts right away
+  if (n === DS.day || !dsCan(n)) return false;
+  slStart();
+  stripMark(n, "smooth");
+  const page = $("dsPage"), panel = $("dsPanel"), s = n > DS.day ? 1 : -1, w = dsW();
+  // a picture of the day you're leaving (copying is instant), then the real page draws the new day once
+  const out = page.cloneNode(true);
+  out.removeAttribute("id"); out.classList.add("ds-ghost"); out.setAttribute("aria-hidden", "true"); out.inert = true;
+  out.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+  Object.assign(out.style, { left: page.offsetLeft + "px", top: page.offsetTop + "px", width: page.offsetWidth + "px", height: page.offsetHeight + "px", visibility: "visible", transition: "none", transform: "translate3d(0,0,0)" });
+  panel.appendChild(out);
+  DS.day = n; DS.scrub = null; renderDay(false);
+  page.style.transition = "none"; page.style.transform = `translate3d(${s * w}px,0,0)`;
+  page.getBoundingClientRect(); // lock in the start positions before animating
+  const tr = "transform .26s cubic-bezier(.22,.8,.3,1)", id = SL.anim;
+  out.style.transition = tr; out.style.transform = `translate3d(${-s * w}px,0,0)`;
+  page.style.transition = tr; page.style.transform = "translate3d(0,0,0)";
+  SL.pending = () => { SL.pending = null; out.remove(); slAbort(); };
+  setTimeout(() => { if (id === SL.anim && SL.pending) SL.pending(); }, 280);
+  return true;
+}
 addEventListener("keydown", e => {
   if (!DS.open) return;
   if (e.key === "Escape") closeDay();
-  if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const { D, base } = dsHours(); const n = DS.day + (e.key === "ArrowRight" ? 1 : -1); if (n >= -base && n < D.length - base) { DS.day = n; DS.scrub = null; renderDay(true); } }
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") goDay(DS.day + (e.key === "ArrowRight" ? 1 : -1));
 });
-$("dsStrip").onclick = e => { const b = e.target.closest("button"); if (b) { DS.day = +b.dataset.i; DS.scrub = null; renderDay(true); } };
+$("dsStrip").onclick = e => { const b = e.target.closest("button"); if (b) goDay(+b.dataset.i); };
 $("dsSeg").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.m !== DS.mode) { DS.mode = b.dataset.m; store.set("gw_ds", DS.mode); DS.scrub = null; renderDay(); } };
+const DS_EDGE = 28; // a touch that starts this close to the left or right screen edge swipes days, even on the graph
 { // scrub the chart: reads the box size once per drag and moves only the cursor layer, at most once per frame
   const box = $("dsChart");
-  let rect = null, want = null, raf = 0;
+  let rect = null, want = null, raf = 0, on = false;
   const flush = () => { raf = 0; if (want !== DS.scrub) { DS.scrub = want; moveCursor(want); } };
   const pick = e => { const g = box._geo; if (!g) return; const r = rect || box.getBoundingClientRect();
-    const x = (e.clientX - r.left) * (g.W / r.width);
-    want = Math.max(0, Math.min(g.n - 1, Math.round((x - g.L) / g.cw * (g.n - 1))));
+    const x = (e.clientX - r.left) * (g.W / r.width), hr = (x - g.L) / g.cw * g.span;
+    let best = 0; for (let i = 1; i < g.n; i++) if (Math.abs(g.hrs[i] - hr) < Math.abs(g.hrs[best] - hr)) best = i; // nearest hour on the chart
+    want = best;
     if (!raf) raf = requestAnimationFrame(flush); };
-  box.addEventListener("pointerdown", e => { box.setPointerCapture(e.pointerId); rect = box.getBoundingClientRect(); pick(e); });
-  box.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "mouse") pick(e); });
-  const up = e => { rect = null; if (e.pointerType !== "mouse") { want = null; if (!raf) raf = requestAnimationFrame(flush); } }; // touch / pen: the cursor lives only while the finger is on the graph
+  const stop = () => { on = false; rect = null; want = null; if (!raf) raf = requestAnimationFrame(flush); };
+  DS.stopScrub = stop; // the sheet gestures call this once a swipe takes over
+  box.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse" && (e.clientX < DS_EDGE || e.clientX > innerWidth - DS_EDGE)) return; on = true; box.setPointerCapture(e.pointerId); rect = box.getBoundingClientRect(); pick(e); });
+  box.addEventListener("pointermove", e => { if (e.pointerType === "mouse" || (on && e.buttons)) pick(e); });
+  const up = e => { if (e.pointerType !== "mouse") stop(); else { on = false; rect = null; } }; // touch / pen: the cursor lives only while the finger is on the graph
   box.addEventListener("pointerup", up); box.addEventListener("pointercancel", up);
-  box.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { rect = null; want = null; if (!raf) raf = requestAnimationFrame(flush); } });
+  box.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") stop(); });
 }
-{ // drag the sheet down to close (from the handle/header, or from anywhere once the content is scrolled to the top); swipe the header sideways to change day
-  const panel = $("dsPanel"), head = $("dsHead"), grab = $("dsGrab");
-  let sx = 0, sy = 0, act = null, fromTop = false, lastY = 0, lastT = 0, vy = 0;
-  const begin = (x, y, t) => { sx = x; sy = y; act = "?"; lastY = y; lastT = performance.now(); vy = 0;
-    fromTop = grab.contains(t) || head.contains(t) || panel.scrollTop <= 0; };
-  const decide = (dx, dy, t) => {
-    if (Math.hypot(dx, dy) < 8) return "?";
-    if (Math.abs(dy) > Math.abs(dx)) return dy > 0 && fromTop && (grab.contains(t) || head.contains(t) || panel.scrollTop <= 0) ? "down" : null; // otherwise: normal scrolling
-    return head.contains(t) ? "side" : null;
+{ // sheet gestures. Down (once scrolled to the top) moves the whole sheet as one solid piece and fades the blur with it;
+  // sideways changes day from anywhere except the graph (that reads values) and the day strip (it scrolls). From the screen edges it works on the graph too.
+  const panel = $("dsPanel"), head = $("dsHead"), grab = $("dsGrab"), back = $("dsBack");
+  let sx = 0, sy = 0, act = null, edge = false, inChart = false, lx = 0, ly = 0, lt = 0, vx = 0, vy = 0;
+  const begin = (x, y, t) => { sx = lx = x; sy = ly = y; lt = performance.now(); vx = vy = 0; act = "?";
+    edge = x < DS_EDGE || x > innerWidth - DS_EDGE; inChart = !!t.closest(".ds-chart"); };
+  const decide = (dx, dy) => {
+    if (Math.hypot(dx, dy) < 6) return "?";
+    if (Math.abs(dy) > Math.abs(dx)) return dy > 0 && panel.scrollTop <= 0 && (!inChart || Math.abs(dy) > 1.4 * Math.abs(dx)) ? "down" : null; // otherwise: normal scrolling
+    return !inChart || edge ? "side" : null;
   };
-  const follow = (x, y, t) => {
-    const dx = x - sx, dy = y - sy, now = performance.now();
-    if (act === "?") act = decide(dx, dy, t);
-    if (act === "down") { panel.classList.add("drag"); panel.style.transform = `translate(-50%,${Math.max(0, dy)}px)`; vy = (y - lastY) / Math.max(1, now - lastT); lastY = y; lastT = now; return true; }
-    return act === "side";
+  const follow = (x, y) => {
+    const dx = x - sx, dy = y - sy, now = performance.now(), dt = Math.max(1, now - lt);
+    vx = 0.5 * vx + 0.5 * (x - lx) / dt; vy = 0.5 * vy + 0.5 * (y - ly) / dt; lx = x; ly = y; lt = now;
+    if (act === "?") { act = decide(dx, dy); if (act === "down" || act === "side") { DS.stopScrub && DS.stopScrub(); } if (act === "side") slStart(); }
+    if (act === "down") {
+      const y2 = Math.max(0, dy);
+      panel.classList.add("drag"); panel.style.transform = `translate(-50%,${y2}px)`;
+      back.style.transition = "none"; back.style.opacity = String(Math.max(0, 1 - y2 / panel.clientHeight * 1.2));
+      return true;
+    }
+    if (act === "side") {
+      const n = SL.from + (dx < 0 ? 1 : -1), ok = dsCan(n);
+      SL.x = ok ? dx : dx * 0.28;       // no day that way: it only stretches a little
+      slTarget(ok ? n : null);          // the neighbour day appears right next to this one
+      if (!SL.raf) SL.raf = requestAnimationFrame(() => { SL.raf = 0; if (SL.busy && !SL.pending) slPlace(); }); // move at most once per screen frame
+      return true;
+    }
+    return false;
   };
+  const settle = (el, tr, ms) => { el.style.transition = tr; setTimeout(() => { el.style.transition = ""; }, ms); };
   const finish = (x, y) => {
     const dx = x - sx, dy = y - sy;
-    if (act === "down") { panel.classList.remove("drag"); if (dy > 110 || (dy > 30 && vy > 0.5)) closeDay(); else panel.style.transform = ""; }
-    if (act === "side" && Math.abs(dx) > 60) { const { D, base } = dsHours(), n = DS.day + (dx < 0 ? 1 : -1); if (n >= -base && n < D.length - base) { DS.day = n; DS.scrub = null; renderDay(true); } }
+    if (act === "down") {
+      panel.classList.remove("drag");
+      if (dy > 110 || (dy > 30 && vy > 0.5)) { // carry on at the speed of the finger
+        const dur = Math.max(0.2, Math.min(0.38, (panel.clientHeight - dy) / Math.max(1.4, vy * 1.2) / 1000));
+        settle(panel, `transform ${dur}s cubic-bezier(.25,.7,.4,1),visibility 0s linear ${dur}s`, dur * 1000 + 60);
+        settle(back, `opacity ${dur}s ease-out`, dur * 1000 + 60); back.style.opacity = "";
+        closeDay();
+      } else {
+        settle(panel, "transform .38s cubic-bezier(.2,.9,.25,1)", 400); panel.style.transform = "";
+        settle(back, "opacity .3s ease-out", 320); back.style.opacity = "";
+      }
+    }
+    if (act === "side") {
+      const w = dsW(), flick = Math.abs(dx) > 24 && Math.abs(vx) > 0.35 && Math.sign(vx) === Math.sign(dx);
+      slFinish(SL.to != null && (Math.abs(dx) > w * 0.22 || flick), vx);
+    }
     act = null;
   };
   // touch: one listener on the whole sheet; we only take over (preventDefault) once it is clearly a close-drag or a day swipe
-  panel.addEventListener("touchstart", e => { if (e.touches.length !== 1 || e.target.closest(".ds-chart, .ds-strip, .ds-x, .seg")) { act = null; return; } const p = e.touches[0]; begin(p.clientX, p.clientY, e.target); }, { passive: true });
-  panel.addEventListener("touchmove", e => { if (!act) return; const p = e.touches[0]; if (follow(p.clientX, p.clientY, e.target)) e.preventDefault(); }, { passive: false });
+  panel.addEventListener("touchstart", e => { if (e.touches.length !== 1 || e.target.closest(".ds-strip, .seg")) { act = null; return; } const p = e.touches[0]; begin(p.clientX, p.clientY, e.target); }, { passive: true });
+  panel.addEventListener("touchmove", e => { if (!act) return; const p = e.touches[0]; if (follow(p.clientX, p.clientY)) e.preventDefault(); }, { passive: false });
   const tEnd = e => { if (!act) return; const p = e.changedTouches[0]; finish(p.clientX, p.clientY); };
   panel.addEventListener("touchend", tEnd); panel.addEventListener("touchcancel", tEnd);
   // mouse / pen: drag the handle or header
   for (const el of [grab, head]) {
     el.addEventListener("pointerdown", e => { if (e.pointerType === "touch") return; el.setPointerCapture(e.pointerId); begin(e.clientX, e.clientY, e.target); });
-    el.addEventListener("pointermove", e => { if (e.pointerType !== "touch" && act) follow(e.clientX, e.clientY, e.target); });
+    el.addEventListener("pointermove", e => { if (e.pointerType !== "touch" && act) follow(e.clientX, e.clientY); });
     const pEnd = e => { if (e.pointerType !== "touch" && act) finish(e.clientX, e.clientY); };
     el.addEventListener("pointerup", pEnd); el.addEventListener("pointercancel", pEnd);
   }
